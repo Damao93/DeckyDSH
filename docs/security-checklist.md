@@ -2,7 +2,7 @@
 
 > 审查人：Decky规范组
 > 复核：S1/S4/S5/S6 收尾（后端组修复后，由规范组独立复核源码、测试断言与实跑结果）
-> 审查基线：分支 `feat/multi-provider` 当前工作区（含未提交改动）
+> 审查基线：分支 `feat/multi-provider` 工作区（审查时含未提交改动）；主理人验收后发布提交 `3137d4e`（`feat: 多服务商改造 1.1.0`），已推送 `origin/feat/multi-provider`，审查内容与提交一致
 > 依据：`C:\Users\Administrator\projects\DeckyDSH-REQUIREMENTS.md` 第 3 条、项目 `AGENTS.md`「密钥红线」、`docs/change-plan.md` §8/§10
 > 说明：本清单只记录**已核实**的事实与**明确标注**的缺口；每条给 `py_modules/...:<行号>` 证据。未运行到的验证写在「待验证」里，不冒充通过。
 
