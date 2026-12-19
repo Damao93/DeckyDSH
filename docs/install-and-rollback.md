@@ -7,7 +7,7 @@
 > - 产物：`C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.2.zip`
 > - SHA-256：`238744b87b818fb967e63b2528f3285d9e8942c7492b9f4be692b3b613a90750`
 > - 大小 / 文件数：221041 字节 / 43 个文件（ZIP 条目 62）
-> - 构建输入：发布提交 `@@RELEASE@@`（`feat: 草稿扫码交接与扫码页服务商名并发布 1.1.2`，已推送 `origin/feat/multi-provider`）；改动基于 `eb2d07f3b9df00c2de2d553d940a919e25fafa52`（`docs: 关闭安全清单 S2 并同步 1.1.1 handoff`）的工作区构建；`docs/security-checklist.md` 由规范组并行复核，未纳入本次提交
+> - 构建输入：发布提交 `94f2b0b54b0e1237aeb70260cbca567606bb54ba`（`feat: 草稿扫码交接与扫码页服务商名并发布 1.1.2`，已推送 `origin/feat/multi-provider`）；改动基于 `eb2d07f3b9df00c2de2d553d940a919e25fafa52`（`docs: 关闭安全清单 S2 并同步 1.1.1 handoff`）的工作区构建；`docs/security-checklist.md` 由规范组并行复核，未纳入本次提交
 > - 发布日期：2026-12-19
 > - 校验：`python scripts\verify_release.py --zip out\DeckyDSH.1.1.2.zip --version 1.1.2` exit 0；`python -m zipfile -t out\DeckyDSH.1.1.2.zip` exit 0（`Done testing`）；`Get-FileHash` 输出同哈希
 >

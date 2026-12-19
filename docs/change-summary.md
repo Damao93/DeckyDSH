@@ -7,7 +7,7 @@
 | 项目 | 值 |
 |---|---|
 | 版本 | `1.1.2`（`C:\Users\Administrator\projects\DeckyDSH\package.json` 与 ZIP 内 `DeckyDSH/package.json` 一致） |
-| 构建输入（`git rev-parse HEAD`） | 发布提交 `@@RELEASE@@`（`feat: 草稿扫码交接与扫码页服务商名并发布 1.1.2`），已推送 `origin/feat/multi-provider`；改动基于 `eb2d07f3b9df00c2de2d553d940a919e25fafa52`（`docs: 关闭安全清单 S2 并同步 1.1.1 handoff`）的工作区构建，ZIP 构建时源码未变；`docs/security-checklist.md` 由规范组并行复核，未纳入本次提交 |
+| 构建输入（`git rev-parse HEAD`） | 发布提交 `94f2b0b54b0e1237aeb70260cbca567606bb54ba`（`feat: 草稿扫码交接与扫码页服务商名并发布 1.1.2`），已推送 `origin/feat/multi-provider`；改动基于 `eb2d07f3b9df00c2de2d553d940a919e25fafa52`（`docs: 关闭安全清单 S2 并同步 1.1.1 handoff`）的工作区构建，ZIP 构建时源码未变；`docs/security-checklist.md` 由规范组并行复核，未纳入本次提交 |
 | 发布日期 | 2026-12-19 |
 | ZIP | `C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.2.zip` |
 | 文件数 / 大小 | 43 个文件 / 221041 字节（ZIP 条目 62） |
@@ -18,7 +18,7 @@
 
 `git diff --stat`（已跟踪文件）：`14 files changed, 693 insertions(+), 113 deletions(-)`；另有 21 个新文件；合计 35 个文件。发布提交 `3137d4e9362fa2154cceda430d3f1e2f2d324437`（`feat: 多服务商改造 1.1.0`）：`35 files changed, 5494 insertions(+), 113 deletions(-)`，已推送 `origin/feat/multi-provider`，工作区干净。
 
-**1.1.2（2026-12-19）**：本轮改后端 6 个文件（`main.py`、`py_modules/key_handoff.py`、`py_modules/providers.py`、`tests/backend/test_key_handoff.py`、`tests/backend/test_main.py`、`tests/backend/test_providers.py`）、前端 7 个文件（`src/utils/backend.ts`、`src/utils/locales.ts`、`src/utils/providerForm.ts`、`src/utils/providers.ts`、`src/views/ProviderSettings.tsx`、`src/views/SetupPage.tsx`、`tests/frontend/providers.test.mjs`）、`package.json`（仅 `version` 由 `1.1.1` 改为 `1.1.2`）和 4 份发布文档（`docs/change-summary.md`、`docs/install-and-rollback.md`、`docs/release-checklist.md`、`handoff.md`），**未改** `py_modules/` 其余模块、`scripts/`、`skills/`、`dsh` 子模块。发布提交 `@@RELEASE@@`（`feat: 草稿扫码交接与扫码页服务商名并发布 1.1.2`）：`@@COMMITSTAT@@`，已推送 `origin/feat/multi-provider`。提交前工作区 19 个已修改文件，其中代码/版本文件 14 个（`git diff --stat` = `14 files changed, 988 insertions(+), 124 deletions(-)`）、发布文档 4 个、规范组并行复核的 `docs/security-checklist.md` 1 个，无未跟踪文件；发布提交纳入 18 个，`docs/security-checklist.md`（含方案 B 复核改动）未纳入本次提交。1.1.0、1.1.1 的统计保留不变。
+**1.1.2（2026-12-19）**：本轮改后端 6 个文件（`main.py`、`py_modules/key_handoff.py`、`py_modules/providers.py`、`tests/backend/test_key_handoff.py`、`tests/backend/test_main.py`、`tests/backend/test_providers.py`）、前端 7 个文件（`src/utils/backend.ts`、`src/utils/locales.ts`、`src/utils/providerForm.ts`、`src/utils/providers.ts`、`src/views/ProviderSettings.tsx`、`src/views/SetupPage.tsx`、`tests/frontend/providers.test.mjs`）、`package.json`（仅 `version` 由 `1.1.1` 改为 `1.1.2`）和 4 份发布文档（`docs/change-summary.md`、`docs/install-and-rollback.md`、`docs/release-checklist.md`、`handoff.md`），**未改** `py_modules/` 其余模块、`scripts/`、`skills/`、`dsh` 子模块。发布提交 `94f2b0b54b0e1237aeb70260cbca567606bb54ba`（`feat: 草稿扫码交接与扫码页服务商名并发布 1.1.2`）：`18 files changed, 1123 insertions(+), 238 deletions(-)`，已推送 `origin/feat/multi-provider`。提交前工作区 19 个已修改文件，其中代码/版本文件 14 个（`git diff --stat` = `14 files changed, 988 insertions(+), 124 deletions(-)`）、发布文档 4 个、规范组并行复核的 `docs/security-checklist.md` 1 个，无未跟踪文件；发布提交纳入 18 个，`docs/security-checklist.md`（含方案 B 复核改动）未纳入本次提交。1.1.0、1.1.1 的统计保留不变。
 
 **1.1.1（2026-12-19 重新打包）**：本轮只改前端 7 个文件、`package.json`（仅 `version` 由 `1.1.0` 改为 `1.1.1`）和发布文档，**未改**后端、`main.py`、`py_modules/`、`scripts/`、`skills/`、`tests/backend/`。发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d`（`feat: 首次向导多服务商改造并发布 1.1.1`）：`12 files changed, 859 insertions(+), 255 deletions(-)`，已推送 `origin/feat/multi-provider`。提交前工作区 10 个已修改文件（`git diff --stat` = `10 files changed, 697 insertions(+), 127 deletions(-)`），其中 `docs/security-checklist.md` 为规范组并行修改、未纳入本次提交；提交后 `git status --short` 仅剩该文件。上列 1.1.0 的 35 文件统计与下方后端段落保持不变（1.1.0 已发布）。
 
@@ -135,7 +135,7 @@
 - dsh 运行时与语音模型不在 ZIP 内，首次使用需要联网下载，版本与 SHA-256 由 `runtime/manifest.json` / `runtime/voice.json` 固定。
 - 真实第三方服务商的 Key、网络和计费行为未在本次本地验证中实测；后端以 mock HTTP 单测覆盖 401/403、404/405/501、超时、空列表等分支。
 - **非阻塞备注（主理人要求记录）**：① `main.py` 的 `_saved_key` 在已保存服务商的 `env_name` 为空（如 Ollama）时直接返回空、不查看草稿 target，这是方案 B 之前的旧行为，非 1.1.2 回归；② `KeyHandoff.start()` 在 `phase == "saved"` 且同一 target 再次调用时会重开二维码，但前端 effect 只依赖 `targetKey`，不会触发。
-- 系统 `core.autocrlf=true`，本机干净检出会得到 CRLF 工作区；本次 ZIP 基于 1.1.2 工作区（基线 `eb2d07f`，发布提交 `@@RELEASE@@`）的 LF 快照构建。若从干净检出重新 build/打包导致字节变化，需按 `docs/release-checklist.md` §4 重新打包、校验并更新本页与 `docs/install-and-rollback.md`、`docs/release-checklist.md` 的 SHA-256。
+- 系统 `core.autocrlf=true`，本机干净检出会得到 CRLF 工作区；本次 ZIP 基于 1.1.2 工作区（基线 `eb2d07f`，发布提交 `94f2b0b54b0e1237aeb70260cbca567606bb54ba`）的 LF 快照构建。若从干净检出重新 build/打包导致字节变化，需按 `docs/release-checklist.md` §4 重新打包、校验并更新本页与 `docs/install-and-rollback.md`、`docs/release-checklist.md` 的 SHA-256。
 
 ## 许可证与署名
 
