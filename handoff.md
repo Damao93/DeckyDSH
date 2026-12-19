@@ -13,6 +13,7 @@
 - 已完成：T4 阶段 2（`Decky测试发布组`）正式发布包、发布文档与 `handoff.md` 回填；主理人已独立复跑验证并验收（typecheck/test/build exit 0、ZIP 校验 exit 0、敏感扫描仅测试夹具），已提交推送。规范组本轮复核已完成。
 - 全量验证（T4 最终）：`pnpm run typecheck` exit 0；`pnpm test` exit 0（前端 24 pass / 0 fail，后端 `Ran 265 tests in 15.293s` / `OK (skipped=3)`）；`pnpm run build` exit 0（`created dist in 5.2s`，`dist/index.js` 281929 字节）；`python -m unittest discover -s tests -v` exit 0（`Ran 265 tests in 13.348s` / `OK (skipped=3)`）；`git diff --check` exit 0（仅 `py_modules/api_key.py`、`py_modules/plugin_settings.py` 的 CRLF 警告）。
 - 已知跳过：`test_provider_spec.py` 的 POSIX 0600 权限断言（Windows 无权限位）、`test_uninstall_cleanup.py` 的 2 个 POSIX shell 测试（`needs a POSIX shell`）。
+- 进行中（Steam Deck 安装准备）：用户已明确授权并指示修改规则；`AGENTS.md`、群公告、Bot 指令中的 Steam Deck 禁令已改为「经用户明确授权后可 SSH `deck@192.168.31.85` 做安装与排查，密码由用户自行输入」。SSH 密钥认证未通过（`Permission denied (publickey,password)`），待用户在自己终端安装本地专用公钥后继续。
 - 卡住：无。
 
 ## 证据
@@ -42,10 +43,10 @@
 1. `DeckyDSH主理人`：已完成 T4 验收、独立复跑（`pnpm run typecheck` / `pnpm test` / `pnpm run build` exit 0，`verify_release.py` exit 0，敏感扫描仅测试夹具）并提交推送 `3137d4e`；发布提交后复核 ZIP SHA-256 未变（ZIP 不含 `docs/`、`scripts/`、`handoff.md`）。如后续源码或换行发生变化，按 `docs/release-checklist.md` §4 重新 build、打包并更新 SHA-256。
 2. `Decky测试发布组`：T4 已完成并验收通过；如后续源码或换行变化，按 `docs/release-checklist.md` §4 重新打包、校验并更新记录。
 3. 后端组待命：如集成/验收发现 `main.py`、provider 配置、模型缓存或 Key 脱敏问题，按文件域内修复并补测试。
-4. 实机验证：按项目规则本轮未操作 Steam Deck；首次设置向导 S2 文案边界、掌机视觉/手柄与真实 provider 联网验证由用户在掌机上完成（详见 `docs/release-checklist.md` §8）。
+4. Steam Deck 安装准备：本地专用密钥 `~/.ssh/decky_deck` 的公钥由用户在自己终端安装（用户自输密码）；装好后测试 `ssh -i ~/.ssh/decky_deck -o IdentitiesOnly=yes deck@192.168.31.85`，再查 SteamOS 版本、剩余磁盘、Decky Loader 状态，准备传输 `out/DeckyDSH.1.1.0.zip`。
 
 ## 禁区
-- 不连接、不登录、不 SSH、不操作 Steam Deck。
+- 已授权通过 SSH 连接 `deck@192.168.31.85` 做安装与排查；对掌机做破坏性操作（覆盖数据、重启/卸载插件、删除文件）前先向用户确认；密码由用户自行输入，不写进文档/对话。
 - 不写密钥进文档/日志/git；Key 只进 `DSH_HOME/.env`（0600）。
 - 不伪造或删除上游 LICENSE/署名（上游无 LICENSE，如实说明，不伪造）。
 - 不删除、不跳过原有掌机功能与既有测试；不放宽测试断言。
