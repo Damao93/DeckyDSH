@@ -1,5 +1,5 @@
 import { Dropdown, Focusable, TextField, ToggleField } from "@decky/ui";
-import { useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import {
   clearApiKey,
   fetchModels as fetchModelsRpc,
@@ -14,10 +14,16 @@ import {
   type SettingsView,
 } from "../utils/backend";
 import { useT } from "../utils/i18n";
-import { PRESET_ORDER, PRESETS, providerDefaults, protocolLabelKey, type PresetInfo } from "../utils/providers";
-import { formatFetchedAt, probeKeyNotice, providerModelOptions, sameProvider, statusText } from "../utils/providerForm";
+import {
+  PRESET_ORDER, PRESETS, providerDefaults, providerKeyEntryVisible, providerKeyTarget, protocolLabelKey, type PresetInfo,
+} from "../utils/providers";
+import {
+  formatFetchedAt, keyCheckOutcome, probeKeyNotice, providerModelOptions, providerTargetKey, sameKeyEndpoint,
+  sameProvider, savedKeyUsable, statusText, type KeyCheckOutcome,
+} from "../utils/providerForm";
 import { colors } from "../utils/theme";
 import { Button, SectionTitle } from "./shell";
+import PhoneHandoff from "./PhoneHandoff";
 
 type T = ReturnType<typeof useT>;
 export type ProviderNotice = { tone: "ok" | "error" | "info"; text: string; scope: "provider" | "key" };
@@ -60,7 +66,7 @@ export interface ProviderFormOptions {
   onRefresh: () => Promise<void>;
   /** The first-run wizard verifies the key before saving it; settings only saves. */
   verifyKey?: (value: string) => Promise<KeyCheck>;
-  /** Called after a verified key was saved, so the wizard can advance. */
+  /** Called after a verified key was saved and the check allows advancing. */
   onKeySaved?: () => void | Promise<void>;
   /** Whether the draft's hand-off target already has a key ready. */
   draftKeyReady?: (draft: ProviderSettingsState) => boolean;
@@ -96,7 +102,8 @@ export interface ProviderFormState {
  * provider block stays a local draft until it is saved; the key is saved
  * separately, because the backend stores it per provider. The wizard passes
  * verifyKey/onKeySaved so its key is checked before saving and the step can
- * advance; Settings keeps its existing save-without-check behavior.
+ * advance; Settings keeps its save-without-check behavior, but both pages can
+ * hand a key over from a phone for the draft endpoint.
  */
 export function useProviderForm({
   t, settings, onChange, onRefresh, verifyKey, onKeySaved, draftKeyReady,
@@ -168,6 +175,7 @@ export function useProviderForm({
     setBusy("key");
     setNotice(verifyKey ? { tone: "info", scope: "key", text: t("keyChecking") } : null);
     try {
+      let outcome: KeyCheckOutcome | null = null;
       if (verifyKey) {
         let check: KeyCheck;
         try {
@@ -175,11 +183,9 @@ export function useProviderForm({
         } catch {
           check = "network";
         }
-        if (check !== "ok") {
-          setNotice({
-            tone: "error", scope: "key",
-            text: check === "invalid" ? t("keyInvalid") : t("keyNetwork"),
-          });
+        outcome = keyCheckOutcome(check);
+        if (!outcome.save) {
+          setNotice({ tone: "error", scope: "key", text: t(outcome.messageKey ?? "keyNetwork") });
           return;
         }
       }
@@ -187,8 +193,11 @@ export function useProviderForm({
       if (!ok) { setNotice({ tone: "error", scope: "key", text: t("providerKeyFailed", { detail: "" }) }); return; }
       setKey("");
       await onRefresh();
-      setNotice({ tone: "ok", scope: "key", text: t("providerKeySavedOk") });
-      if (verifyKey) await onKeySaved?.();
+      setNotice({
+        tone: "ok", scope: "key",
+        text: outcome?.messageKey ? t(outcome.messageKey) : t("providerKeySavedOk"),
+      });
+      if (verifyKey && outcome?.advance) await onKeySaved?.();
     } catch (error) {
       setNotice({ tone: "error", scope: "key", text: t("providerKeyFailed", { detail: errorText(error) }) });
     } finally {
@@ -288,11 +297,29 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
   onChange: (changes: SettingsChanges) => Promise<Settings | void>;
   onRefresh: () => Promise<void>;
 }) {
+  const [handoffSavedKey, setHandoffSavedKey] = useState<string | null>(null);
   const {
     draft, setDraft, key, setKey, notice, busy, saving, working, info, savedPreset, dirty,
     keyDescription, modelOptions, choosePreset, chooseProtocol, saveProvider, saveKey, clearKey,
     fetchModelList, testConnection,
-  } = useProviderForm({ t, settings, onChange, onRefresh });
+  } = useProviderForm({
+    t, settings, onChange, onRefresh,
+    // A phone hand-off may run before the provider is saved. Once the phone
+    // sent the key for the draft target, empty-key model probes may use it.
+    draftKeyReady: current => {
+      const target = providerKeyTarget(current, true);
+      return target !== null && providerTargetKey(target) === handoffSavedKey;
+    },
+  });
+
+  const keyTarget = providerKeyTarget(draft, true);
+  const targetKey = keyTarget ? providerTargetKey(keyTarget) : "";
+  const keyEntryVisible = providerKeyEntryVisible(draft, true);
+  const draftProviderName = t(PRESETS[draft.preset].labelKey);
+  const savedKeyMatches = savedKeyUsable(draft, settings.provider, settings.has_api_key);
+  const keyDraftNote = keyEntryVisible && keyTarget !== null && !sameKeyEndpoint(draft, settings.provider);
+  // A changed endpoint invalidates the phone-sent key mark for the old target.
+  useEffect(() => { setHandoffSavedKey(null); }, [targetKey]);
 
   return (
     <Focusable flow-children="column" style={stackStyle}>
@@ -331,6 +358,23 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
           />
 
           <div style={fieldStyle}>
+            {keyEntryVisible && keyTarget && (
+              <>
+                <div style={fieldLabel}>{t("settingsKeyQr")}</div>
+                <PhoneHandoff
+                  key={targetKey}
+                  t={t}
+                  provider={draftProviderName}
+                  target={keyTarget}
+                  targetKey={targetKey}
+                  onSaved={savedTargetKey => {
+                    setHandoffSavedKey(savedTargetKey);
+                    void onRefresh();
+                  }}
+                />
+              </>
+            )}
+            {keyDraftNote && <div style={hintStyle}>{t("keyQrDraftNote")}</div>}
             <TextField
               label={t("providerApiKey")}
               value={key}
@@ -342,9 +386,13 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
               onChange={event => setKey(event.target.value)}
             />
             <div style={hintStyle}>
-              {savedPreset
-                ? (settings.has_api_key ? t("providerKeySaved", { masked: settings.api_key_masked }) : t("providerKeyNone"))
-                : t("providerKeySaveProviderFirst")}
+              {savedKeyMatches
+                ? t("providerKeySaved", { masked: settings.api_key_masked })
+                : !savedPreset
+                  ? t("providerKeySaveProviderFirst")
+                  : settings.has_api_key
+                    ? t("providerKeyOtherProvider")
+                    : t("providerKeyNone")}
             </div>
             <Focusable flow-children="row" style={buttonRow}>
               <Button onClick={() => { void saveKey(); }} disabled={working || !key.trim() || !savedPreset}>

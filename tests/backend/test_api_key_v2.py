@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import api_key
+import models
 
 
 class Response:
@@ -159,6 +160,35 @@ class KeyRulesTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     api_key.clean(bad)
 
+    def test_clean_rejects_non_ascii_characters(self):
+        for bad in ("sk\u200bkey", "\ufeffsk-123456", "sk-中文", "sk－key", "sk😀", "sk\x7fkey"):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaises(ValueError):
+                    api_key.clean(bad)
+
+    def test_clean_accepts_the_ascii_boundaries_and_the_length_limit(self):
+        self.assertEqual(api_key.clean("!" + "~" * 255), "!" + "~" * 255)
+        self.assertEqual(api_key.clean("!" * 256), "!" * 256)
+        with self.assertRaises(ValueError):
+            api_key.clean("!" * 257)
+
+    def test_clean_and_models_valid_key_apply_the_same_rules(self):
+        keys = ("sk-123456", "sk 123", "sk\nkey", "sk\u200bkey", "\ufeffsk-123456", "sk-中文",
+                "sk－key", "sk😀", "sk\x7fkey", 'sk"key', "sk#key", "!" * 256, "!" * 257)
+        for key in keys:
+            with self.subTest(key=repr(key)):
+                try:
+                    api_key.clean(key)
+                    accepted = True
+                except ValueError:
+                    accepted = False
+                self.assertEqual(accepted, models._valid_key(key))
+        # An empty key is the one deliberate difference: clean refuses it, while
+        # models.fetch must still be able to ask a local provider without a key.
+        with self.assertRaises(ValueError):
+            api_key.clean("")
+        self.assertTrue(models._valid_key(""))
+
     def test_save_never_writes_a_malformed_key(self):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(root, ignore_errors=True))
@@ -177,19 +207,32 @@ class LegacyCheckTest(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer sk-123456")
         self.assertEqual(timeout, api_key.TIMEOUT)
 
-    def test_401_and_403_are_invalid_and_other_failures_are_network(self):
+    def test_401_and_403_are_invalid_and_other_http_failures_are_network(self):
         for code, expected in ((401, "invalid"), (403, "invalid"), (500, "network"), (404, "network")):
             with self.subTest(code=code):
                 self.assertEqual(api_key.check("sk-123456", opener=Opener(error=http_error(code))), expected)
-        for error in (TimeoutError(), urllib.error.URLError("dns"), OSError("down")):
+
+    def test_transport_errors_are_network(self):
+        for error in (TimeoutError(), urllib.error.URLError("dns"), ConnectionError("reset"),
+                      OSError("down"), ValueError("bad")):
             with self.subTest(error=type(error).__name__):
                 self.assertEqual(api_key.check("sk-123456", opener=Opener(error=error)), "network")
-        self.assertEqual(api_key.check("sk-123456", opener=Opener(Response(b"<html>"))), "network")
-        self.assertEqual(api_key.check("sk-123456", opener=Opener(Response(b'{"unexpected": 1}'))), "network")
 
-    def test_a_malformed_key_is_invalid_without_a_request(self):
+    def test_2xx_non_json_or_unknown_shape_is_unsupported(self):
+        for body in (b"<html>", b'{"unexpected": 1}', b"[]", b"\xff\xfe"):
+            with self.subTest(body=body):
+                self.assertEqual(api_key.check("sk-123456", opener=Opener(Response(body))), "unsupported")
+
+    def test_a_malformed_key_is_malformed_without_a_request(self):
+        for key in ("sk bad key", "sk\u200bkey", "sk-中文", "sk－key", "sk😀"):
+            with self.subTest(key=repr(key)):
+                opener = Opener()
+                self.assertEqual(api_key.check(key, opener), "malformed")
+                self.assertEqual(opener.calls, [])
+
+    def test_an_empty_key_is_invalid_not_malformed_and_sends_nothing(self):
         opener = Opener()
-        self.assertEqual(api_key.check("sk bad key", opener), "invalid")
+        self.assertEqual(api_key.check("", opener), "invalid")
         self.assertEqual(opener.calls, [])
 
 
@@ -202,8 +245,9 @@ class ProtocolCheckTest(unittest.TestCase):
         self.assertEqual(request.full_url, "https://api.openai.com/v1/models")
         self.assertEqual(request.get_header("Authorization"), "Bearer sk-123456")
 
-    def test_protocol_statuses_map_to_ok_invalid_or_network(self):
-        cases = ((401, "invalid"), (403, "invalid"), (404, "network"), (500, "network"))
+    def test_protocol_statuses_pass_through_without_folding_unsupported_into_network(self):
+        cases = ((401, "invalid"), (403, "invalid"), (404, "unsupported"), (405, "unsupported"),
+                 (501, "unsupported"), (429, "network"), (500, "network"))
         for code, expected in cases:
             with self.subTest(code=code):
                 opener = Opener(error=http_error(code, "https://api.openai.com/v1/models"))
@@ -214,7 +258,15 @@ class ProtocolCheckTest(unittest.TestCase):
                                        opener=empty), "ok")
         unsupported = Opener(Response(b"<html>"))
         self.assertEqual(api_key.check("sk-123456", "openai-completions", "https://api.openai.com/v1",
-                                       opener=unsupported), "network")
+                                       opener=unsupported), "unsupported")
+
+    def test_a_protocol_check_rejects_a_malformed_key_without_a_request(self):
+        for key in ("sk bad key", "sk\u200bkey", "sk-中文", "sk－key", "sk😀"):
+            with self.subTest(key=repr(key)):
+                opener = Opener()
+                self.assertEqual(api_key.check(key, "openai-completions", "https://api.openai.com/v1",
+                                               opener=opener), "malformed")
+                self.assertEqual(opener.calls, [])
 
     def test_a_protocol_check_can_run_without_a_key_for_a_local_provider(self):
         opener = Opener(Response(b'{"data": [{"id": "llama3"}]}'))

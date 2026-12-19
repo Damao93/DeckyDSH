@@ -167,6 +167,16 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(result, "ok")
                 check.assert_called_once_with("sk-provider-test", protocol, base_url)
 
+    def test_check_api_key_passes_every_result_through(self):
+        for provider in (None, {"preset": "openai", "model": "gpt-4o"}):
+            with self.subTest(preset=provider["preset"] if provider else "deepseek"):
+                self.configure(provider)
+                for result in ("ok", "invalid", "malformed", "unsupported", "network"):
+                    with self.subTest(result=result):
+                        with mock.patch.object(main.api_key, "check", return_value=result):
+                            self.assertEqual(
+                                self.run_async(self.plugin.check_api_key("sk-test")), result)
+
     def test_key_handoff_checks_and_saves_with_the_current_provider(self):
         self.configure({"preset": "openai", "model": "gpt-4o"})
         with mock.patch.object(main.api_key, "check", return_value="ok") as check:
@@ -184,6 +194,47 @@ class MainTest(unittest.TestCase):
         check.assert_called_once_with("sk-deepseek-handoff")
         main.KEY_HANDOFF._save("sk-deepseek-handoff")
         self.assertEqual(api_key.read("DEEPSEEK_API_KEY"), "sk-deepseek-handoff")
+
+    def test_key_handoff_check_passes_every_result_through(self):
+        self.configure({"preset": "openai", "model": "gpt-4o"})
+        target = self.draft_target()
+        for result in ("ok", "invalid", "malformed", "unsupported", "network"):
+            with self.subTest(result=result):
+                with mock.patch.object(main.api_key, "check", return_value=result):
+                    self.assertEqual(main.KEY_HANDOFF._check("sk-test"), result)
+                    self.assertEqual(main.KEY_HANDOFF._check("sk-test", target), result)
+
+    def test_an_unsupported_draft_key_is_saved_and_reported_as_saved_unverified(self):
+        self.configure()
+        target = self.draft_target()
+        handoff = key_handoff.KeyHandoff(
+            check=main._handoff_check, save=main._handoff_save,
+            address=lambda: "127.0.0.1", ports=range(18920, 18940))
+        self.addCleanup(handoff.stop)
+        state = handoff.start("zh-CN", "自定义", target)
+        token = urllib.parse.parse_qs(urllib.parse.urlsplit(state["url"]).query)["t"][0]
+        with mock.patch.object(main.api_key, "check", return_value="unsupported") as check:
+            self.assertEqual(handoff._receive(token, "sk-draft-1234567890"),
+                             (200, "saved_unverified"))
+        check.assert_called_once_with("sk-draft-1234567890", "openai-completions",
+                                      "https://proxy.test/v1")
+        self.assertEqual(handoff.snapshot(), {"phase": "saved", "url": None})
+        self.assertEqual(handoff.saved_target(), target)
+        self.assertEqual(api_key.read("DECKYDSH_CUSTOM_API_KEY"), "sk-draft-1234567890")
+
+    def test_a_malformed_draft_key_is_not_saved(self):
+        self.configure()
+        target = self.draft_target()
+        handoff = key_handoff.KeyHandoff(
+            check=main._handoff_check, save=main._handoff_save,
+            address=lambda: "127.0.0.1", ports=range(18920, 18940))
+        self.addCleanup(handoff.stop)
+        state = handoff.start("zh-CN", "自定义", target)
+        token = urllib.parse.parse_qs(urllib.parse.urlsplit(state["url"]).query)["t"][0]
+        self.assertEqual(handoff._receive(token, "sk-中文"), (200, "malformed"))
+        self.assertEqual(handoff.snapshot()["phase"], "waiting")
+        self.assertIsNone(handoff.saved_target())
+        self.assertFalse(self.dsh_home.joinpath(".env").exists())
 
     def test_key_handoff_is_unavailable_for_a_provider_without_a_key(self):
         self.configure({"preset": "ollama", "model": "llama3"})

@@ -348,7 +348,7 @@ class KeyCheckContractTest(unittest.TestCase):
 
     def test_a_protocol_uses_that_providers_model_list_and_maps_the_states(self):
         for status, expected in (("ok", "ok"), ("empty", "ok"), ("invalid", "invalid"),
-                                 ("unsupported", "network"), ("network", "network")):
+                                 ("unsupported", "unsupported"), ("network", "network")):
             with self.subTest(status=status):
                 with mock.patch.object(models, "fetch", return_value={
                         "status": status, "message": "", "models": []}) as fetch:
@@ -360,7 +360,7 @@ class KeyCheckContractTest(unittest.TestCase):
 
     def test_a_malformed_key_is_rejected_before_a_request(self):
         opener = FakeOpener()
-        self.assertEqual(api_key.check("sk-test\nX: 1", opener=opener), "invalid")
+        self.assertEqual(api_key.check("sk-test\nX: 1", opener=opener), "malformed")
         self.assertEqual(api_key.check("", opener=opener), "invalid")
         self.assertEqual(opener.calls, [])
 

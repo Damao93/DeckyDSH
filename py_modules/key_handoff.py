@@ -195,8 +195,9 @@ class KeyHandoff:
             if not self._token_ok_locked(token):
                 return 403, "expired"
         result = self._check(key, target) if target is not None else self._check(key)
-        if result != "ok":
+        if result not in ("ok", "unsupported"):
             return 200, result
+        saved_result = "ok" if result == "ok" else "saved_unverified"
         with self._lock:
             if self._phase != "waiting" or not hmac.compare_digest(token, self._token):
                 return 403, "expired"
@@ -212,7 +213,7 @@ class KeyHandoff:
             self._close("saved")
         if self._on_saved:
             self._on_saved()
-        return 200, "ok"
+        return 200, saved_result
 
     def _page(self) -> str:
         with self._lock:
@@ -282,7 +283,10 @@ PAGES = {
         "lead": "Paste your API key. It goes straight to your handheld on this network.",
         "label": "API key", "save": "Send to handheld", "checking": "Checking with your provider…",
         "ok": "Saved. You can close this page; your handheld moves on by itself.",
+        "saved_unverified": "Saved, but the provider's model list couldn't be checked. Enter the model name manually on your handheld.",
+        "malformed": "This key contains invisible or non-ASCII characters (such as a zero-width space or Chinese text). Copy it again and try.",
         "invalid": "The provider refused this key. Check it and try again.",
+        "unsupported": "This provider doesn't offer a usable model list, so the key couldn't be checked. You can still save it, then enter the model name manually on your handheld.",
         "network": "Your handheld couldn't reach the provider. Check its connection and try again.",
         "expired": "This link has expired. Open the key step on your handheld again for a new QR code.",
         "where": "Create a key in your provider's console, then paste it here.",
@@ -292,7 +296,10 @@ PAGES = {
         "lead": "粘贴你的 API Key，它会通过当前网络直接发到掌机上。",
         "label": "API Key", "save": "发送到掌机", "checking": "正在向服务商校验…",
         "ok": "已保存。可以关掉这个页面，掌机会自动进入下一步。",
+        "saved_unverified": "已保存，但无法通过模型列表校验，请回掌机手动填写模型名。",
+        "malformed": "Key 里有不可见或非 ASCII 字符（如零宽空格、中文），请重新复制后再试。",
         "invalid": "服务商不认这个 Key，请检查后重试。",
+        "unsupported": "该服务商没有可用的模型列表，无法校验 Key；仍可保存，之后请在掌机手动填写模型名。",
         "network": "掌机连不上服务商，请检查掌机网络后重试。",
         "expired": "链接已失效。请在掌机上重新打开填 Key 这一步，扫新的二维码。",
         "where": "在服务商控制台创建 Key 后粘贴到这里。",
@@ -302,7 +309,10 @@ PAGES = {
         "lead": "貼上你的 API Key，它會透過目前網路直接傳到掌機上。",
         "label": "API Key", "save": "傳送到掌機", "checking": "正在向服務商驗證…",
         "ok": "已儲存。可以關掉這個頁面，掌機會自動進入下一步。",
+        "saved_unverified": "已儲存，但無法透過模型清單驗證，請回掌機手動填寫模型名稱。",
+        "malformed": "Key 裡有不可見或非 ASCII 字元（如零寬空格、中文），請重新複製後再試。",
         "invalid": "服務商不接受這個 Key，請檢查後重試。",
+        "unsupported": "此服務商沒有可用的模型清單，無法驗證 Key；仍可儲存，之後請在掌機手動填寫模型名稱。",
         "network": "掌機連不上服務商，請檢查掌機網路後重試。",
         "expired": "連結已失效。請在掌機上重新開啟填 Key 這一步，掃新的 QR 碼。",
         "where": "在服務商控制台建立 Key 後貼到這裡。",
@@ -355,8 +365,8 @@ const token=new URLSearchParams(location.search).get("t")||"";
 const f=document.getElementById("f"),k=document.getElementById("k"),b=document.getElementById("b"),m=document.getElementById("msg");
 f.addEventListener("submit",async e=>{{e.preventDefault();b.disabled=true;m.className="";m.textContent=T.checking;
 let r="network";try{{const res=await fetch("/key",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{token,key:k.value.trim()}})}});r=(await res.json()).result||"network";}}catch(_){{r="expired";}}
-m.textContent=T[r]||T.network;m.className=r==="ok"?"ok":"bad";
-if(r==="ok"){{k.value="";f.remove();}}else if(r!=="expired"){{b.disabled=false;}}}});
+const good=r==="ok"||r==="saved_unverified";m.textContent=T[r]||T.network;m.className=good?"ok":"bad";
+if(good){{k.value="";f.remove();}}else if(r!=="expired"){{b.disabled=false;}}}});
 </script></main></body></html>"""
 
 
@@ -380,6 +390,7 @@ def render_page(language: str, provider: str = "") -> str:
         templates = PROVIDER_PAGES.get(language, PROVIDER_PAGES["en"])
         strings = {**strings, **{key: value.format(provider=provider_name) for key, value in templates.items()}}
     escaped = {key: html.escape(value) for key, value in strings.items()}
-    messages = json.dumps({key: strings[key] for key in ("checking", "ok", "invalid", "network", "expired")},
+    messages = json.dumps({key: strings[key] for key in ("checking", "ok", "saved_unverified", "malformed",
+                                                         "invalid", "unsupported", "network", "expired")},
                           ensure_ascii=False).replace("<", "\\u003c")
     return _TEMPLATE.format(messages=messages, **escaped)

@@ -32,7 +32,7 @@ def _valid_key(key: str) -> bool:
         return True
     if len(key) > 256:
         return False
-    return not any(ch.isspace() or ord(ch) < 33 or ch in "\"'#$`\\" for ch in key)
+    return not any(ch.isspace() or ord(ch) < 33 or ord(ch) > 126 or ch in "\"'#$`\\" for ch in key)
 
 
 def _endpoint(protocol: str, base_url: str) -> str:

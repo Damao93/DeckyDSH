@@ -28,7 +28,7 @@ export interface InstallState {
   error: InstallError | null;
 }
 
-export type KeyCheck = "ok" | "invalid" | "network";
+export type KeyCheck = "ok" | "invalid" | "malformed" | "unsupported" | "network";
 export type Permission = "workspace-write" | "danger-full-access";
 
 /** The service presets in py_modules/providers.py PRESETS. */

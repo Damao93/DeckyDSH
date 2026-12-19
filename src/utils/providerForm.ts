@@ -1,7 +1,26 @@
-import type { FetchStatus, ProviderKeyTarget, ProviderModel, ProviderSettings } from "./backend";
+import type { FetchStatus, KeyCheck, ProviderKeyTarget, ProviderModel, ProviderSettings } from "./backend";
 import type { Translations } from "./locales";
 
 type Translate = (key: keyof Translations, values?: Record<string, string>) => string;
+
+/** What the key form does after a check, and what it tells the user. */
+export interface KeyCheckOutcome {
+  save: boolean;
+  messageKey: "keyInvalid" | "keyMalformed" | "keyNetwork" | "keyUnsupportedSaved" | null;
+  advance: boolean;
+}
+
+/**
+ * An unsupported provider still gets the key saved, but the user must see
+ * that message, so the wizard does not advance until the next press.
+ */
+export function keyCheckOutcome(check: KeyCheck): KeyCheckOutcome {
+  if (check === "ok") return { save: true, messageKey: null, advance: true };
+  if (check === "unsupported") return { save: true, messageKey: "keyUnsupportedSaved", advance: false };
+  if (check === "malformed") return { save: false, messageKey: "keyMalformed", advance: false };
+  if (check === "invalid") return { save: false, messageKey: "keyInvalid", advance: false };
+  return { save: false, messageKey: "keyNetwork", advance: false };
+}
 
 /** Whether two provider blocks would save to the same settings. */
 export function sameProvider(a: ProviderSettings, b: ProviderSettings): boolean {
@@ -42,16 +61,20 @@ export function statusText(t: Translate, status: FetchStatus): string {
   return t("providerStatusEmpty");
 }
 
+/** Whether a draft would reuse the key saved for the same endpoint. */
+export function sameKeyEndpoint(draft: ProviderSettings, saved: ProviderSettings): boolean {
+  return draft.preset === saved.preset
+    && draft.protocol === saved.protocol
+    && draft.base_url.trim().replace(/\/+$/, "") === saved.base_url.trim().replace(/\/+$/, "");
+}
+
 /**
  * Whether an empty key may stand for the saved one. Only the endpoint that was
  * saved with that key qualifies: an edited base URL or protocol must not send
  * the stored key to a different host.
  */
 export function savedKeyUsable(draft: ProviderSettings, saved: ProviderSettings, hasApiKey: boolean): boolean {
-  return hasApiKey
-    && draft.preset === saved.preset
-    && draft.protocol === saved.protocol
-    && draft.base_url.trim().replace(/\/+$/, "") === saved.base_url.replace(/\/+$/, "");
+  return hasApiKey && sameKeyEndpoint(draft, saved);
 }
 
 /**

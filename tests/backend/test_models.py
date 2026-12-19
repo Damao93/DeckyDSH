@@ -133,6 +133,15 @@ class EndpointTest(unittest.TestCase):
                 self.assertNotIn(key, json.dumps(result))
         self.assertEqual(opener.calls, [])
 
+    def test_a_non_ascii_key_is_rejected_before_any_request(self):
+        opener = FakeOpener()
+        for key in ("sk\u200bkey", "\ufeffsk-test", "sk-中文", "sk－key", "sk😀", "sk\x7fkey"):
+            with self.subTest(key=repr(key)):
+                result = models.fetch("openai-completions", "https://api.example.com/v1", key, opener=opener)
+                self.assertEqual(result["status"], "invalid")
+                self.assertNotIn(key, json.dumps(result))
+        self.assertEqual(opener.calls, [])
+
 
 class ResponseTest(unittest.TestCase):
     def fetch(self, payload, protocol="openai-completions"):

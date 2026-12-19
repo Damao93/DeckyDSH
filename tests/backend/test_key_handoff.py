@@ -40,6 +40,11 @@ def page_parts(page):
     }
 
 
+def page_messages(page):
+    match = re.search(r"const T=(\{.*?\});", page, re.S)
+    return json.loads(match.group(1)) if match else {}
+
+
 class KeyHandoffTest(unittest.TestCase):
     def setUp(self):
         self.saved, self.checked, self.notified = [], [], []
@@ -98,6 +103,38 @@ class KeyHandoffTest(unittest.TestCase):
         self.assertEqual(post(base + "/key", {"token": token, "key": "sk-good"}), (200, {"result": "ok"}))
         self.assertEqual(self.saved, ["sk-good"])
 
+    def test_a_malformed_key_is_not_saved_and_the_phone_can_retry(self):
+        base, token, _ = self.start()
+        self.result = "malformed"
+        self.assertEqual(post(base + "/key", {"token": token, "key": "sk-\u200bkey"}),
+                         (200, {"result": "malformed"}))
+        self.assertEqual(self.checked, ["sk-\u200bkey"])
+        self.assertEqual(self.saved, [])
+        self.assertEqual(self.notified, [])
+        self.assertEqual(self.handoff.snapshot()["phase"], "waiting")
+        self.result = "ok"
+        self.assertEqual(post(base + "/key", {"token": token, "key": "sk-good"}), (200, {"result": "ok"}))
+        self.assertEqual(self.saved, ["sk-good"])
+
+    def test_a_network_failure_is_not_saved_and_the_phone_can_retry(self):
+        base, token, _ = self.start()
+        self.result = "network"
+        self.assertEqual(post(base + "/key", {"token": token, "key": "sk-bad"}),
+                         (200, {"result": "network"}))
+        self.assertEqual(self.saved, [])
+        self.assertEqual(self.notified, [])
+        self.assertEqual(self.handoff.snapshot()["phase"], "waiting")
+
+    def test_an_unsupported_provider_still_saves_the_key_and_reports_saved_unverified(self):
+        base, token, _ = self.start()
+        self.result = "unsupported"
+        self.assertEqual(post(base + "/key", {"token": token, "key": "sk-good"}),
+                         (200, {"result": "saved_unverified"}))
+        self.assertEqual(self.checked, ["sk-good"])
+        self.assertEqual(self.saved, ["sk-good"])
+        self.assertEqual(self.notified, [True])
+        self.assertEqual(self.handoff.snapshot(), {"phase": "saved", "url": None})
+
     def test_wrong_token_never_reaches_the_check(self):
         base, _, _ = self.start()
         self.assertEqual(post(base + "/key", {"token": "guess", "key": "sk-x"}), (403, {"result": "expired"}))
@@ -149,6 +186,32 @@ class KeyHandoffTest(unittest.TestCase):
                 self.assertIn(send_button, page)
                 self.assertNotIn("DeepSeek", page)
                 self.assertNotIn("deepseek.com", page)
+
+    def test_every_language_page_carries_the_new_result_messages(self):
+        for language in ("en", "zh-CN", "zh-TW"):
+            with self.subTest(language=language):
+                messages = page_messages(key_handoff.render_page(language))
+                for key in ("malformed", "unsupported", "saved_unverified"):
+                    self.assertIn(key, messages)
+                    self.assertTrue(messages[key].strip())
+
+    def test_the_page_treats_saved_unverified_as_success(self):
+        page = key_handoff.render_page("zh-CN")
+        self.assertIn('const good=r==="ok"||r==="saved_unverified";', page)
+        self.assertIn('m.className=good?"ok":"bad";', page)
+        self.assertIn('if(good){k.value="";f.remove();}', page)
+
+    def test_the_chinese_pages_explain_the_new_results(self):
+        simplified = page_messages(key_handoff.render_page("zh-CN"))
+        self.assertIn("不可见", simplified["malformed"])
+        self.assertIn("重新复制", simplified["malformed"])
+        self.assertIn("已保存", simplified["saved_unverified"])
+        self.assertIn("手动填写模型名", simplified["saved_unverified"])
+        self.assertIn("模型列表", simplified["unsupported"])
+        traditional = page_messages(key_handoff.render_page("zh-TW"))
+        self.assertIn("不可見", traditional["malformed"])
+        self.assertIn("已儲存", traditional["saved_unverified"])
+        self.assertIn("手動填寫模型名稱", traditional["saved_unverified"])
 
     def test_every_language_page_shows_the_provider_name(self):
         for language, provider in (("en", "OpenRouter"), ("zh-CN", "DeepSeek 官方"), ("zh-TW", "自訂服務")):
@@ -278,6 +341,28 @@ class TargetHandoffTest(unittest.TestCase):
         )
         self.addCleanup(handoff.stop)
         self.assertEqual(handoff.start("en", "OpenRouter", TARGET)["phase"], "waiting")
+
+    def test_an_unsupported_check_still_saves_the_target_and_returns_saved_unverified(self):
+        base, token, _ = self.start()
+        self.result = "unsupported"
+        self.assertEqual(post(base + "/key", {"token": token, "key": "  sk-draft  "}),
+                         (200, {"result": "saved_unverified"}))
+        self.assertEqual(self.checked, [("sk-draft", TARGET)])
+        self.assertEqual(self.saved, [("sk-draft", TARGET)])
+        self.assertEqual(self.notified, [True])
+        self.assertEqual(self.handoff.saved_target(), TARGET)
+        self.assertEqual(self.handoff.snapshot(), {"phase": "saved", "url": None})
+
+    def test_a_malformed_key_is_not_saved_or_handed_over(self):
+        base, token, _ = self.start()
+        self.result = "malformed"
+        self.assertEqual(post(base + "/key", {"token": token, "key": "sk-中文"}),
+                         (200, {"result": "malformed"}))
+        self.assertEqual(self.checked, [("sk-中文", TARGET)])
+        self.assertEqual(self.saved, [])
+        self.assertEqual(self.notified, [])
+        self.assertIsNone(self.handoff.saved_target())
+        self.assertEqual(self.handoff.snapshot()["phase"], "waiting")
 
     def test_starting_again_with_the_same_target_reuses_the_link(self):
         base, token, url = self.start()

@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { en, zhCN, zhTW } from "../../src/utils/locales.ts";
 import {
-  formatFetchedAt, probeKeyNotice, providerModelOptions, providerTargetKey, sameProvider, savedKeyUsable, statusText,
+  formatFetchedAt, keyCheckOutcome, probeKeyNotice, providerModelOptions, providerTargetKey, sameKeyEndpoint,
+  sameProvider, savedKeyUsable, statusText,
 } from "../../src/utils/providerForm.ts";
 import {
   PRESETS, PRESET_ORDER, PROTOCOL_ORDER, keyStepHeaderButtons, modelIds, providerDefaults, providerKeyEntryVisible,
@@ -143,6 +144,22 @@ test("every fetch status has a translated fallback", () => {
   assert.equal(statusText(t, "empty"), "t:providerStatusEmpty");
 });
 
+test("each key check result decides save, message and advance", () => {
+  assert.deepEqual(keyCheckOutcome("ok"), { save: true, messageKey: null, advance: true });
+  assert.deepEqual(keyCheckOutcome("unsupported"), {
+    save: true, messageKey: "keyUnsupportedSaved", advance: false,
+  });
+  assert.deepEqual(keyCheckOutcome("malformed"), {
+    save: false, messageKey: "keyMalformed", advance: false,
+  });
+  assert.deepEqual(keyCheckOutcome("invalid"), {
+    save: false, messageKey: "keyInvalid", advance: false,
+  });
+  assert.deepEqual(keyCheckOutcome("network"), {
+    save: false, messageKey: "keyNetwork", advance: false,
+  });
+});
+
 test("the saved key is only reused for the saved endpoint", () => {
   const saved = provider();
   assert.equal(savedKeyUsable(saved, saved, true), true);
@@ -151,6 +168,11 @@ test("the saved key is only reused for the saved endpoint", () => {
   assert.equal(savedKeyUsable(provider({ base_url: "https://relay.example/v1" }), saved, true), false);
   assert.equal(savedKeyUsable(provider({ protocol: "openai-responses" }), saved, true), false);
   assert.equal(savedKeyUsable(provider({ preset: "custom" }), saved, true), false);
+  // The endpoint comparison trims surrounding whitespace and trailing slashes.
+  assert.equal(sameKeyEndpoint(provider({ base_url: "  https://api.deepseek.com///  " }), saved), true);
+  assert.equal(sameKeyEndpoint(provider({ base_url: "https://api.deepseek.com/v1" }), saved), false);
+  assert.equal(sameKeyEndpoint(provider({ protocol: "openai-responses" }), saved), false);
+  assert.equal(sameKeyEndpoint(provider({ preset: "custom" }), saved), false);
 });
 
 test("an empty key never lets the backend send the saved key to another endpoint", () => {
@@ -183,6 +205,29 @@ test("the settings page keeps the key masked and uses the bridge RPCs", () => {
   ]) {
     assert.match(source, new RegExp(`t\\("${key}"\\)`), key);
   }
+});
+
+test("the settings page takes a draft key by QR and follows the check result", () => {
+  const source = readFileSync(new URL("../../src/views/ProviderSettings.tsx", import.meta.url), "utf8");
+  // The QR and manual key field belong to the draft endpoint, even before the
+  // provider is saved; Settings always passes the expanded flag for custom.
+  assert.match(source, /const keyTarget = providerKeyTarget\(draft, true\);/);
+  assert.match(source, /const keyEntryVisible = providerKeyEntryVisible\(draft, true\);/);
+  assert.match(source, /\{keyEntryVisible && keyTarget && \(/);
+  assert.match(source, /<PhoneHandoff\s+key=\{targetKey\}/);
+  assert.match(source, /provider=\{draftProviderName\}/);
+  assert.match(source, /t\("settingsKeyQr"\)/);
+  assert.match(source, /t\("keyQrDraftNote"\)/);
+  assert.match(source, /const keyDraftNote = keyEntryVisible && keyTarget !== null && !sameKeyEndpoint\(draft, settings\.provider\);/);
+  // The masked hint only appears for the endpoint the key was saved for.
+  assert.match(source, /savedKeyMatches\s*\? t\("providerKeySaved", \{ masked: settings\.api_key_masked \}\)\s*: !savedPreset\s*\? t\("providerKeySaveProviderFirst"\)\s*: settings\.has_api_key\s*\? t\("providerKeyOtherProvider"\)\s*: t\("providerKeyNone"\)/);
+  // The check result drives the message, whether the key is saved, and whether
+  // a wizard step may advance.
+  assert.match(source, /outcome = keyCheckOutcome\(check\);/);
+  assert.match(source, /if \(!outcome\.save\)/);
+  assert.match(source, /outcome\?\.messageKey \? t\(outcome\.messageKey\) : t\("providerKeySavedOk"\)/);
+  assert.match(source, /if \(verifyKey && outcome\?\.advance\) await onKeySaved\?\.\(\);/);
+  assert.doesNotMatch(source, /check !== "ok"/);
 });
 
 test("a saved provider is ready with a key or when its preset needs none", () => {
@@ -277,8 +322,13 @@ test("the wizard and quick access panel use the saved provider, not a draft, for
   assert.match(setup, /doneKeyNotNeeded/);
 });
 
-test("the custom key area is opt-in, keeps the masked hint, and does not auto-advance", () => {
+test("the custom key area starts open, can be folded, and does not auto-advance", () => {
   const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  // A custom relay's optional key area starts expanded; switching to another
+  // preset folds it, and switching back opens it again.
+  assert.match(setup, /useState\(\(\) => \{\s*const saved = PRESETS\[settings\.provider\.preset\];\s*return saved\.keyConfigurable && saved\.keyOptional;\s*\}\)/);
+  assert.match(setup, /const preset = PRESETS\[draft\.preset\];\s*setKeyExpanded\(preset\.keyConfigurable && preset\.keyOptional\);/);
+  assert.match(setup, /\{info\.keyOptional && \(\s*<div style=\{\{ \.\.\.providerBox, flexDirection: "row", alignItems: "center", color: colors\.success \}\}>/);
   assert.match(setup, /keyCustomOptionalNote/);
   assert.match(setup, /keyOptionalShow/);
   assert.match(setup, /keyOptionalHide/);
@@ -357,18 +407,20 @@ test("the phone handoff names the draft provider and carries only its endpoint",
   }
 
   const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  const handoff = readFileSync(new URL("../../src/views/PhoneHandoff.tsx", import.meta.url), "utf8");
   // The draft preset is the source of the provider name.
   assert.match(setup, /const draftProviderName = t\(PRESETS\[draft\.preset\]\.labelKey\);/);
   // The QR card title and the manual fallback both name that provider.
-  assert.match(setup, /t\("phoneTitle", \{ provider \}\)/);
+  assert.match(handoff, /t\("phoneTitle", \{ provider \}\)/);
   assert.match(setup, /t\("keyManual", \{ provider: draftProviderName \}\)/);
   // The handoff remounts on every endpoint field it validates against, and
   // the call carries only the language, display name and endpoint target.
   assert.match(setup, /<PhoneHandoff\s+key=\{targetKey\}\s+t=\{t\}\s+provider=\{draftProviderName\}\s+target=\{keyTarget\}\s+targetKey=\{targetKey\}/);
-  assert.match(setup, /function PhoneHandoff\(\{ t, provider, target, targetKey, onSaved \}: \{/);
-  assert.match(setup, /keyHandoffStart\(getLanguage\(\), provider, target\)\.then\(/);
-  assert.match(setup, /keyHandoffStop\(target\)/);
-  assert.doesNotMatch(setup, /keyHandoffStart\([^)]*(api_key|apiKey|base_url|model)/);
+  assert.match(handoff, /function PhoneHandoff\(\{ t, provider, target, targetKey, onSaved \}: \{/);
+  assert.match(handoff, /keyHandoffStart\(getLanguage\(\), provider, target\)\.then\(/);
+  assert.match(handoff, /keyHandoffStop\(target\)/);
+  assert.doesNotMatch(handoff, /keyHandoffStart\([^)]*(api_key|apiKey|base_url|model)/);
+  assert.doesNotMatch(setup, /keyHandoffStart|keyHandoffStop/);
   assert.doesNotMatch(setup, /provider=\{[^}]*settings\.provider/);
   assert.doesNotMatch(setup, /savedProviderName/);
 
@@ -424,10 +476,10 @@ test("the QR is shown for a dirty keyed draft and hidden without a target", () =
 });
 
 test("the handoff bridge calls carry the target and never a key or model", () => {
-  const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  const handoff = readFileSync(new URL("../../src/views/PhoneHandoff.tsx", import.meta.url), "utf8");
   const backend = readFileSync(new URL("../../src/utils/backend.ts", import.meta.url), "utf8");
-  assert.match(setup, /keyHandoffStart\(getLanguage\(\), provider, target\)\.then\(/);
-  assert.match(setup, /keyHandoffStop\(target\)/);
+  assert.match(handoff, /keyHandoffStart\(getLanguage\(\), provider, target\)\.then\(/);
+  assert.match(handoff, /keyHandoffStop\(target\)/);
   const targetBlock = backend.match(/export interface ProviderKeyTarget \{([\s\S]*?)\n\}/);
   assert.ok(targetBlock, "ProviderKeyTarget interface");
   assert.match(targetBlock[1], /preset: ProviderPreset;/);
@@ -440,25 +492,24 @@ test("the handoff bridge calls carry the target and never a key or model", () =>
 
 test("a draft handoff stays on the success card; only a saved keyed provider advances", () => {
   const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  const handoff = readFileSync(new URL("../../src/views/PhoneHandoff.tsx", import.meta.url), "utf8");
   // The phone sends the key for the draft target, then the step refreshes.
   assert.match(setup, /onSaved=\{savedTargetKey => \{\s*setHandoffSavedKey\(savedTargetKey\);\s*void onRefresh\(\);\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(!dirty && !keyOptional\) onNext\(\);\s*\}\}/);
   // A saved provider that requires a key keeps its automatic advance.
   assert.match(setup, /if \(!PRESETS\[settings\.provider\.preset\]\.keyOptional\) onNext\(\)/);
   // The success phase renders its own card and no QR code or waiting text.
-  const savedStart = setup.indexOf('if (state.phase === "saved")');
-  const unavailableStart = setup.indexOf('if (state.phase === "unavailable"');
+  const savedStart = handoff.indexOf('if (state.phase === "saved")');
+  const unavailableStart = handoff.indexOf('if (state.phase === "unavailable"');
   assert.ok(savedStart > 0 && unavailableStart > savedStart, "saved branch");
-  const savedCard = setup.slice(savedStart, unavailableStart);
+  const savedCard = handoff.slice(savedStart, unavailableStart);
   assert.match(savedCard, /t\("phoneSaved", \{ provider \}\)/);
   assert.doesNotMatch(savedCard, /QrCode|phoneWaiting|state\.url/);
   // The parent keeps the component mounted after the scan; it is not hidden by
   // the saved-key state.
   assert.doesNotMatch(setup, /\{keyEntryVisible && [^}]*handoffSavedKey/);
   // PhoneHandoff itself never advances the wizard.
-  const handoffStart = setup.indexOf("function PhoneHandoff");
-  const safetyStart = setup.indexOf("function SafetyStep");
-  assert.ok(handoffStart > 0 && safetyStart > handoffStart, "PhoneHandoff block");
-  assert.doesNotMatch(setup.slice(handoffStart, safetyStart), /onNext/);
+  assert.match(handoff, /onSaved\(targetKey\)/);
+  assert.doesNotMatch(handoff, /onNext/);
 });
 
 test("a scanned draft key lets empty-key model probes through without weakening the guard", () => {
@@ -468,9 +519,10 @@ test("a scanned draft key lets empty-key model probes through without weakening 
   assert.match(setup, /providerTargetKey\(target\) === handoffSavedKey/);
   assert.match(settings, /draftKeyReady\?: \(draft: ProviderSettingsState\) => boolean;/);
   assert.match(settings, /const emptyKeyNotice = \(draftKeyReady\?\.\(draft\) \?\? false\)\s*\n\s*\? null\s*\n\s*: probeKeyNotice\(draft, settings\.provider, settings\.has_api_key, info\.keyOptional\);/);
-  // Settings keeps its old behavior: it does not pass the draft option.
-  assert.match(settings, /\} = useProviderForm\(\{ t, settings, onChange, onRefresh \}\);/);
-  assert.doesNotMatch(settings, /\} = useProviderForm\(\{[^}]*draftKeyReady/);
+  // Settings also passes the draft option, so a phone-sent key for the draft
+  // target unblocks its empty-key model probes too.
+  assert.match(settings, /\} = useProviderForm\(\{\s*t, settings, onChange, onRefresh,\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*draftKeyReady: current => \{/);
+  assert.match(settings, /providerTargetKey\(target\) === handoffSavedKey/);
   // Both model probes still stop an empty key when the draft key is not ready.
   assert.equal((settings.match(/if \(!value && emptyKeyNotice\)/g) || []).length, 2);
 });
@@ -492,6 +544,16 @@ test("the new handoff wording exists in all three languages", () => {
       assert.ok(catalog[key].trim().length > 0, `${name} ${key}`);
       assert.match(catalog[key], /\{provider\}/, `${name} ${key}`);
       assert.doesNotMatch(catalog[key], /DeepSeek|deepseek/i, `${name} ${key}`);
+    }
+  }
+});
+
+test("the new check and QR wording exists in all three languages", () => {
+  for (const key of ["keyMalformed", "keyUnsupportedSaved", "settingsKeyQr", "keyQrDraftNote"]) {
+    for (const [name, catalog] of [["en", en], ["zhCN", zhCN], ["zhTW", zhTW]]) {
+      assert.equal(typeof catalog[key], "string", `${name} ${key}`);
+      assert.ok(catalog[key].trim().length > 0, `${name} ${key}`);
+      assert.doesNotMatch(catalog[key], /\{\w+\}/, `${name} ${key}`);
     }
   }
 });

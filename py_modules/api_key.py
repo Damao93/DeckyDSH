@@ -31,7 +31,9 @@ def clean(key: str) -> str:
     if not isinstance(key, str):
         raise ValueError("invalid key")
     key = key.strip()
-    if not key or len(key) > 256 or any(ch.isspace() or ord(ch) < 33 or ch in "\"'#$`\\" for ch in key):
+    if not key or len(key) > 256 or any(
+        ch.isspace() or ord(ch) < 33 or ord(ch) > 126 or ch in "\"'#$`\\" for ch in key
+    ):
         raise ValueError("invalid key")
     return key
 
@@ -43,35 +45,46 @@ def _env_name(name: str) -> str:
 
 
 def check(key: str, protocol=None, base_url=None, opener=net.open_url) -> str:
-    """'ok', 'invalid' (the API refused it) or 'network' (couldn't ask).
+    """'ok', 'invalid', 'malformed', 'unsupported' or 'network'.
 
     Called with just a key it checks the DeepSeek endpoint as it always did. With a
     protocol it asks that protocol's model list, so the key is tested the way the
     provider will actually be used. The old two-argument form `check(key, opener)` is
     still accepted.
+
+    'invalid' means the provider refused the key, 'malformed' that the key holds
+    characters a key cannot contain, 'unsupported' that the provider has no usable
+    model list to check against, and 'network' that the provider could not be asked.
     """
     if callable(protocol) and base_url is None and opener is net.open_url:
         opener, protocol = protocol, None
     try:
         key = clean(key) if key else ""
     except ValueError:
-        return "invalid"
+        return "malformed"
     if protocol is None:
         if not key:
             return "invalid"
         request = urllib.request.Request(CHECK_URL, headers={"Authorization": f"Bearer {key}", "User-Agent": "DeckyDSH"})
         try:
             with opener(request, timeout=TIMEOUT) as response:
-                data = json.load(response)
-            return "ok" if isinstance(data, dict) and isinstance(data.get("data"), list) else "network"
+                body = response.read()
         except urllib.error.HTTPError as error:
             return "invalid" if error.code in (401, 403) else "network"
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, ValueError):
             return "network"
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return "unsupported"
+        return "ok" if isinstance(data, dict) and isinstance(data.get("data"), list) else "unsupported"
     result = models.fetch(protocol, base_url if base_url is not None else "", key, opener=opener, timeout=TIMEOUT)
-    if result["status"] in ("ok", "empty"):
+    status = result["status"]
+    if status in ("ok", "empty"):
         return "ok"
-    return "invalid" if result["status"] == "invalid" else "network"
+    if status in ("invalid", "unsupported", "network"):
+        return status
+    return "network"
 
 
 def read(env_name: str = ENV_NAME) -> str:
