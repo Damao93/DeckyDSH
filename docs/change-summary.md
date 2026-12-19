@@ -7,7 +7,7 @@
 | 项目 | 值 |
 |---|---|
 | 版本 | `1.1.1`（`C:\Users\Administrator\projects\DeckyDSH\package.json` 与 ZIP 内 `DeckyDSH/package.json` 一致） |
-| 构建输入（`git rev-parse HEAD`） | 发布提交 `@@RELEASE@@`（`feat: 首次向导多服务商改造并发布 1.1.1`），已推送 `origin/feat/multi-provider`；改动基于 `49a85f9c1805d9f6bd50479425bd74a1f171afcb`（`docs: 记录 Steam Deck 1.1.0 安装复核结果`）的工作区构建，ZIP 构建时源码未变；`docs/security-checklist.md` 为规范组并行修改，未纳入本次提交 |
+| 构建输入（`git rev-parse HEAD`） | 发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d`（`feat: 首次向导多服务商改造并发布 1.1.1`），已推送 `origin/feat/multi-provider`；改动基于 `49a85f9c1805d9f6bd50479425bd74a1f171afcb`（`docs: 记录 Steam Deck 1.1.0 安装复核结果`）的工作区构建，ZIP 构建时源码未变；`docs/security-checklist.md` 为规范组并行修改，未纳入本次提交 |
 | 发布日期 | 2026-12-19 |
 | ZIP | `C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.1.zip` |
 | 文件数 / 大小 | 43 个文件 / 218839 字节（ZIP 条目 62） |
@@ -18,7 +18,7 @@
 
 `git diff --stat`（已跟踪文件）：`14 files changed, 693 insertions(+), 113 deletions(-)`；另有 21 个新文件；合计 35 个文件。发布提交 `3137d4e9362fa2154cceda430d3f1e2f2d324437`（`feat: 多服务商改造 1.1.0`）：`35 files changed, 5494 insertions(+), 113 deletions(-)`，已推送 `origin/feat/multi-provider`，工作区干净。
 
-**1.1.1（2026-12-19 重新打包）**：本轮只改前端 7 个文件、`package.json`（仅 `version` 由 `1.1.0` 改为 `1.1.1`）和发布文档，**未改**后端、`main.py`、`py_modules/`、`scripts/`、`skills/`、`tests/backend/`。发布提交 `@@RELEASE@@`（`feat: 首次向导多服务商改造并发布 1.1.1`）：`@@COMMITSTAT@@`，已推送 `origin/feat/multi-provider`。提交前工作区 10 个已修改文件（`git diff --stat` = `10 files changed, 697 insertions(+), 127 deletions(-)`），其中 `docs/security-checklist.md` 为规范组并行修改、未纳入本次提交；提交后 `git status --short` 仅剩该文件。上列 1.1.0 的 35 文件统计与下方后端段落保持不变（1.1.0 已发布）。
+**1.1.1（2026-12-19 重新打包）**：本轮只改前端 7 个文件、`package.json`（仅 `version` 由 `1.1.0` 改为 `1.1.1`）和发布文档，**未改**后端、`main.py`、`py_modules/`、`scripts/`、`skills/`、`tests/backend/`。发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d`（`feat: 首次向导多服务商改造并发布 1.1.1`）：`12 files changed, 859 insertions(+), 255 deletions(-)`，已推送 `origin/feat/multi-provider`。提交前工作区 10 个已修改文件（`git diff --stat` = `10 files changed, 697 insertions(+), 127 deletions(-)`），其中 `docs/security-checklist.md` 为规范组并行修改、未纳入本次提交；提交后 `git status --short` 仅剩该文件。上列 1.1.0 的 35 文件统计与下方后端段落保持不变（1.1.0 已发布）。
 
 ### 后端（Python）
 
@@ -126,7 +126,7 @@
 - 上游仓库根目录没有 LICENSE 文件；不伪造根许可证。`dsh/LICENSE` 保留并随 ZIP 分发。
 - dsh 运行时与语音模型不在 ZIP 内，首次使用需要联网下载，版本与 SHA-256 由 `runtime/manifest.json` / `runtime/voice.json` 固定。
 - 真实第三方服务商的 Key、网络和计费行为未在本次本地验证中实测；后端以 mock HTTP 单测覆盖 401/403、404/405/501、超时、空列表等分支。
-- 系统 `core.autocrlf=true`，本机干净检出会得到 CRLF 工作区；本次 ZIP 基于 1.1.1 工作区（基线 `49a85f9`，发布提交 `@@RELEASE@@`）的 LF 快照构建。若从干净检出重新 build/打包导致字节变化，需按 `docs/release-checklist.md` §4 重新打包、校验并更新本页与 `docs/install-and-rollback.md`、`docs/release-checklist.md` 的 SHA-256。
+- 系统 `core.autocrlf=true`，本机干净检出会得到 CRLF 工作区；本次 ZIP 基于 1.1.1 工作区（基线 `49a85f9`，发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d`）的 LF 快照构建。若从干净检出重新 build/打包导致字节变化，需按 `docs/release-checklist.md` §4 重新打包、校验并更新本页与 `docs/install-and-rollback.md`、`docs/release-checklist.md` 的 SHA-256。
 
 ## 许可证与署名
 

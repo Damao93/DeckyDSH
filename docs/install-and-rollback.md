@@ -7,7 +7,7 @@
 > - 产物：`C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.1.zip`
 > - SHA-256：`b88ac46391be2aae6c9f6ae7611153f104d0af35b2c6263adc8dc0616ed2055d`
 > - 大小 / 文件数：218839 字节 / 43 个文件（ZIP 条目 62）
-> - 构建输入：发布提交 `@@RELEASE@@`（`feat: 首次向导多服务商改造并发布 1.1.1`，已推送 `origin/feat/multi-provider`）；改动基于 `49a85f9c1805d9f6bd50479425bd74a1f171afcb`（`docs: 记录 Steam Deck 1.1.0 安装复核结果`）的工作区构建；`docs/security-checklist.md` 为规范组并行修改，未纳入本次提交
+> - 构建输入：发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d`（`feat: 首次向导多服务商改造并发布 1.1.1`，已推送 `origin/feat/multi-provider`）；改动基于 `49a85f9c1805d9f6bd50479425bd74a1f171afcb`（`docs: 记录 Steam Deck 1.1.0 安装复核结果`）的工作区构建；`docs/security-checklist.md` 为规范组并行修改，未纳入本次提交
 > - 发布日期：2026-12-19
 > - 校验：`python scripts\verify_release.py --zip out\DeckyDSH.1.1.1.zip --version 1.1.1` exit 0；`python -m zipfile -t out\DeckyDSH.1.1.1.zip` exit 0（`Done testing`）；`Get-FileHash` 输出同哈希
 >

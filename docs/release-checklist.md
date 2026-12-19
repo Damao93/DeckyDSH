@@ -11,7 +11,7 @@
 |---|---|
 | 发布日期 | 2026-12-19 |
 | 版本（`package.json.version`） | `1.1.1` |
-| 构建输入（`git rev-parse HEAD`） | 发布提交 `@@RELEASE@@`（`feat: 首次向导多服务商改造并发布 1.1.1`），已推送 `origin/feat/multi-provider`；改动基于 `49a85f9c1805d9f6bd50479425bd74a1f171afcb`（`docs: 记录 Steam Deck 1.1.0 安装复核结果`）的工作区构建，ZIP 构建时源码未变；`docs/security-checklist.md` 为规范组并行修改，未纳入本次提交 |
+| 构建输入（`git rev-parse HEAD`） | 发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d`（`feat: 首次向导多服务商改造并发布 1.1.1`），已推送 `origin/feat/multi-provider`；改动基于 `49a85f9c1805d9f6bd50479425bd74a1f171afcb`（`docs: 记录 Steam Deck 1.1.0 安装复核结果`）的工作区构建，ZIP 构建时源码未变；`docs/security-checklist.md` 为规范组并行修改，未纳入本次提交 |
 | ZIP 路径 | `C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.1.zip` |
 | ZIP 大小 | 218839 字节 |
 | ZIP 文件数 | 43 个文件（ZIP 条目 62） |
@@ -35,7 +35,7 @@
 ## 1. 发布门禁
 
 - [x] 工作分支为 `feat/multi-provider`，提交历史可追溯；没有把无关提交混入发布。
-  证据：`git branch --show-current` 输出 `feat/multi-provider`；发布提交 `@@RELEASE@@`（`feat: 首次向导多服务商改造并发布 1.1.1`），已推送 `origin/feat/multi-provider`；提交后 `git status --short` 仅剩规范组并行修改的 `docs/security-checklist.md`（未纳入本次发布）。基线为 `49a85f9`（`docs: 记录 Steam Deck 1.1.0 安装复核结果`），上一发布为 `3137d4e`。
+  证据：`git branch --show-current` 输出 `feat/multi-provider`；发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d`（`feat: 首次向导多服务商改造并发布 1.1.1`），已推送 `origin/feat/multi-provider`；提交后 `git status --short` 仅剩规范组并行修改的 `docs/security-checklist.md`（未纳入本次发布）。基线为 `49a85f9`（`docs: 记录 Steam Deck 1.1.0 安装复核结果`），上一发布为 `3137d4e`。
 - [x] 三个全量命令全绿：`pnpm run typecheck`、`pnpm test`、`pnpm run build`。
   证据：三条命令 exit 0；日志见 §2。
 - [x] 单独执行 Python 后端测试并通过，结果与 `pnpm test` 的后端部分一致。
@@ -43,7 +43,7 @@
 - [x] 后端 mock 单测覆盖：URL 规范化、`/models` 拉取、401/404/超时、旧配置迁移、`acp.patch.yml` 生成、Key 脱敏。
   证据：测试名见 §2.1；265 个后端用例全部通过（Windows 跳过 3 个 POSIX 用例）。
 - [x] `git status` / `git diff` 已检查；无 `.env`、Key、密码、令牌、个人 `settings.json` 进入 git。
-  证据：见 §3；本轮（1.1.1）扫描通过；发布提交 `@@RELEASE@@` 后 `git status --short` 仅剩 `docs/security-checklist.md`（规范组并行修改，未提交）。
+  证据：见 §3；本轮（1.1.1）扫描通过；发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d` 后 `git status --short` 仅剩 `docs/security-checklist.md`（规范组并行修改，未提交）。
 - [x] 发布 ZIP 已生成并通过结构、完整性、敏感文件检查。
   证据：见 §4；`verify_release.py` exit 0，`zipfile -t` 输出 `Done testing`。
 - [x] SHA-256、版本、改动摘要、安装与回滚步骤已写入发布记录。
@@ -77,9 +77,9 @@ python -m unittest discover -s tests -v
 
 ### 本次执行记录（2026-12-19）
 
-- 分支：`feat/multi-provider`；发布提交：`@@RELEASE@@`（`feat: 首次向导多服务商改造并发布 1.1.1`，基线 `49a85f9`，上一发布 `3137d4e`）；已推送 `origin/feat/multi-provider`；提交后工作区仅剩 `docs/security-checklist.md`。
+- 分支：`feat/multi-provider`；发布提交：`9e773bf0e0658412501ac52fc8445f78cd07542d`（`feat: 首次向导多服务商改造并发布 1.1.1`，基线 `49a85f9`，上一发布 `3137d4e`）；已推送 `origin/feat/multi-provider`；提交后工作区仅剩 `docs/security-checklist.md`。
 - 环境：Node `v24.19.0`；pnpm `12.30.1`；Python `3.12.10`（`C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe`）。
-- 工作区（1.1.1 提交前）：`git diff --stat` = `10 files changed, 697 insertions(+), 127 deletions(-)`；无未跟踪文件。其中 `docs/security-checklist.md` 为规范组并行修改、未纳入本次提交；本次发布提交纳入 12 个文件（其余 9 个 + `docs/change-summary.md`、`docs/install-and-rollback.md`、`docs/release-checklist.md`）。发布提交统计：`@@COMMITSTAT@@`。紧随其后的回填提交（`docs: 回填 1.1.1 发布提交与推送状态`）只改 4 份文档。
+- 工作区（1.1.1 提交前）：`git diff --stat` = `10 files changed, 697 insertions(+), 127 deletions(-)`；无未跟踪文件。其中 `docs/security-checklist.md` 为规范组并行修改、未纳入本次提交；本次发布提交纳入 12 个文件（其余 9 个 + `docs/change-summary.md`、`docs/install-and-rollback.md`、`docs/release-checklist.md`）。发布提交统计：`12 files changed, 859 insertions(+), 255 deletions(-)`。紧随其后的回填提交（`docs: 回填 1.1.1 发布提交与推送状态`）只改 4 份文档。
 
 | 检查 | 结果 | 日志 |
 |---|---|---|
@@ -128,7 +128,7 @@ git diff --check
 
 `git ls-files` 的扫描结果应为空。若仓库确有 `.env.example` 空白模板，它是允许的，但其中不得有真实 Key。
 
-本次结果（1.1.1 重新打包）：`git ls-files` 禁止模式无输出；提交前 `git status --short` 显示 10 个已修改文件、无未跟踪文件，其中 `docs/security-checklist.md` 为规范组并行修改、未纳入本次提交；`git diff --check` exit 0，仅上述 6 个文件的 LF→CRLF 警告。`git diff --stat`：`10 files changed, 697 insertions(+), 127 deletions(-)`。发布提交 `@@RELEASE@@` 后 `git status --short` 仅剩 `docs/security-checklist.md`。
+本次结果（1.1.1 重新打包）：`git ls-files` 禁止模式无输出；提交前 `git status --short` 显示 10 个已修改文件、无未跟踪文件，其中 `docs/security-checklist.md` 为规范组并行修改、未纳入本次提交；`git diff --check` exit 0，仅上述 6 个文件的 LF→CRLF 警告。`git diff --stat`：`10 files changed, 697 insertions(+), 127 deletions(-)`。发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d` 后 `git status --short` 仅剩 `docs/security-checklist.md`。
 
 ### 3.2 密钥形态扫描（跟踪文件 + 未跟踪的非忽略文件）
 
@@ -223,7 +223,7 @@ Get-FileHash -Algorithm SHA256 out\DeckyDSH.1.1.1.zip
 
 | 编号 | 需求点 | 验证方式与证据 | 状态 |
 |---|---|---|---|
-| P1 | Fork、克隆、子模块初始化、`feat/multi-provider` 分支 | `git remote -v`：origin=`Damao93/DeckyDSH`、upstream=`Qiming-Liu/DeckyDSH`；`git submodule status`：`ddac96760b6edf8fa0fe17cbdcf0b512f4c12b2c dsh`；`git branch --show-current`：`feat/multi-provider`；发布提交 `@@RELEASE@@`（已推送），基线 `49a85f9`，上一发布 `3137d4e` | 通过 |
+| P1 | Fork、克隆、子模块初始化、`feat/multi-provider` 分支 | `git remote -v`：origin=`Damao93/DeckyDSH`、upstream=`Qiming-Liu/DeckyDSH`；`git submodule status`：`ddac96760b6edf8fa0fe17cbdcf0b512f4c12b2c dsh`；`git branch --show-current`：`feat/multi-provider`；发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d`（已推送），基线 `49a85f9`，上一发布 `3137d4e` | 通过 |
 | P2 | 保留上游署名与许可证 | `package.json` 保留 author/repository；ZIP 内 `DeckyDSH/dsh/LICENSE`；上游根无 LICENSE（已核实，不伪造）；`docs/change-summary.md` 许可证段 | 通过 |
 | R1.1 | 7 个预设：DeepSeek 官方、OpenAI、OpenRouter、Gemini、SiliconFlow、Ollama/llama.cpp、自定义 | `py_modules/providers.py` 的 `PRESETS`；`test_every_preset_has_one_route_and_one_protocol_family`、`test_a_fresh_provider_block_matches_its_preset`；`tests/frontend/providers.test.mjs` 的 `every preset is listed once and its default protocol is one it offers`、`presets carry the agreed defaults` | 通过 |
 | R1.2 | 四种协议可选，且服务商只使用一种协议 | `py_modules/providers.py`、`chat.py` 生成逻辑；`test_every_preset_has_one_route_and_one_protocol_family`、`test_a_non_deepseek_provider_gets_its_own_route_and_protocol`、`test_bad_values_fall_back_when_reading_and_raise_when_saving`；前端 `protocol labels are distinct translated keys` | 通过 |
@@ -246,7 +246,7 @@ Get-FileHash -Algorithm SHA256 out\DeckyDSH.1.1.1.zip
 | T2 | `pnpm run typecheck` | exit 0；日志 `deckydsh-t5-typecheck.log` | 通过 |
 | T3 | `pnpm test`（前端 + 后端） | exit 0；前端 32/32，后端 265，skipped 3；日志 `deckydsh-t5-pnpm-test.log` | 通过 |
 | T4 | `pnpm run build` | exit 0；`dist/index.js` 298778 字节，`created dist in 6.1s`；日志 `deckydsh-t5-build.log` | 通过 |
-| T5 | 无敏感文件进入 git | `git ls-files` 禁止模式无命中；`git grep`（含 `--untracked`）仅命中 `test_log.py:18` 假 Key 夹具；113 文件补充扫描命中 20 处，全为测试夹具（见 §3.2）；`dist/`+`out/` 扫描无命中；`Test-Path .env`/`settings.json` 均 False。**发布提交 `@@RELEASE@@` 已执行**，提交后工作区仅剩 `docs/security-checklist.md` | 通过 |
+| T5 | 无敏感文件进入 git | `git ls-files` 禁止模式无命中；`git grep`（含 `--untracked`）仅命中 `test_log.py:18` 假 Key 夹具；113 文件补充扫描命中 20 处，全为测试夹具（见 §3.2）；`dist/`+`out/` 扫描无命中；`Test-Path .env`/`settings.json` 均 False。**发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d` 已执行**，提交后工作区仅剩 `docs/security-checklist.md` | 通过 |
 | T6 | 标准 ZIP、完整性、SHA-256 | `verify_release.py` exit 0；`zipfile -t` 输出 `Done testing`；`Get-FileHash` 同哈希；43 文件 / 218839 字节 / 62 条目 | 通过 |
 | T7 | 安装与回滚文档 | `docs/install-and-rollback.md` 已回填 1.1.1 版本、SHA-256、构建输入与校验输出；与本清单 §0/§4 一致 | 通过 |
 
@@ -303,4 +303,4 @@ Get-FileHash -Algorithm SHA256 out\DeckyDSH.1.1.1.zip
 - 上游仓库根目录没有 LICENSE 文件；`dsh` 子模块的 `LICENSE` 保留并随 ZIP 分发，不伪造根许可证。
 - 运行时和语音模型不在 ZIP 内，首次使用需要联网下载；其版本与 SHA-256 由 `runtime/manifest.json` / `runtime/voice.json` 固定。
 - 真实第三方服务商的 Key、网络和计费行为未在本次本地验证中实测；后端以 mock HTTP 单测覆盖 401/403、404/405/501、超时、空列表等分支。
-- 系统 `core.autocrlf=true`，本机干净检出会得到 CRLF 工作区；本次 ZIP 基于 1.1.1 工作区（基线 `49a85f9`，发布提交 `@@RELEASE@@`）的 LF 快照构建。若从干净检出重新 build/打包导致字节变化，需按 §4 重新打包、校验并更新本文件与 `docs/change-summary.md`、`docs/install-and-rollback.md` 的 SHA-256。
+- 系统 `core.autocrlf=true`，本机干净检出会得到 CRLF 工作区；本次 ZIP 基于 1.1.1 工作区（基线 `49a85f9`，发布提交 `9e773bf0e0658412501ac52fc8445f78cd07542d`）的 LF 快照构建。若从干净检出重新 build/打包导致字节变化，需按 §4 重新打包、校验并更新本文件与 `docs/change-summary.md`、`docs/install-and-rollback.md` 的 SHA-256。
