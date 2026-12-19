@@ -7,7 +7,7 @@
 | 项目 | 值 |
 |---|---|
 | 版本 | `1.1.0`（`C:\Users\Administrator\projects\DeckyDSH\package.json` 与 ZIP 内 `DeckyDSH/package.json` 一致） |
-| 构建输入（`git rev-parse HEAD`） | `992536d891554b72c160ee008d29c0f4ff572ccb`（基线 `Release v1.0.3`）+ 未提交工作区改动；发布提交由 `DeckyDSH主理人` 统一执行 |
+| 构建输入（`git rev-parse HEAD`） | 发布提交 `3137d4e9362fa2154cceda430d3f1e2f2d324437`（`feat: 多服务商改造 1.1.0`），已推送 `origin/feat/multi-provider`；改动基于 `992536d891554b72c160ee008d29c0f4ff572ccb`（`Release v1.0.3`）的工作区构建，提交后源码未变、工作区干净 |
 | 发布日期 | 2026-12-19 |
 | ZIP | `C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.0.zip` |
 | 文件数 / 大小 | 43 个文件 / 214822 字节（ZIP 条目 62） |
@@ -16,7 +16,7 @@
 
 ## 改动范围
 
-`git diff --stat`（已跟踪文件）：`14 files changed, 693 insertions(+), 113 deletions(-)`；另有 21 个未跟踪新文件；合计 35 个文件。未提交，由主理人统一提交。
+`git diff --stat`（已跟踪文件）：`14 files changed, 693 insertions(+), 113 deletions(-)`；另有 21 个新文件；合计 35 个文件。发布提交 `3137d4e9362fa2154cceda430d3f1e2f2d324437`（`feat: 多服务商改造 1.1.0`）：`35 files changed, 5494 insertions(+), 113 deletions(-)`，已推送 `origin/feat/multi-provider`，工作区干净。
 
 ### 后端（Python）
 
@@ -107,7 +107,7 @@
 - 内容：`plugin.json`（`flags: []`，无 debug flag）、`main.py`、`package.json`（`version: 1.1.0`）、`dist/index.js`（281929 字节）、`py_modules/`（19 个文件）、`skills/`（29 个条目）、`runtime/manifest.json`、`runtime/voice.json`、`agent/`、`dsh/LICENSE`。
 - 大小 / 文件数 / 条目：214822 字节 / 43 文件 / 62 条目。
 - SHA-256：`70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b`。
-- ZIP 不含 `docs/`、`scripts/`、`handoff.md`，因此之后回填这些文件不会改变本次 ZIP SHA；若源码或换行变化，必须重新打包并更新 SHA。
+- ZIP 不含 `docs/`、`scripts/`、`handoff.md`，因此回填这些文件与发布提交不会改变本次 ZIP SHA；发布提交 `3137d4e` 后复核 SHA-256 未变；若源码或换行变化，必须重新打包并更新 SHA。
 
 ## 已知限制
 
@@ -118,7 +118,7 @@
 - 上游仓库根目录没有 LICENSE 文件；不伪造根许可证。`dsh/LICENSE` 保留并随 ZIP 分发。
 - dsh 运行时与语音模型不在 ZIP 内，首次使用需要联网下载，版本与 SHA-256 由 `runtime/manifest.json` / `runtime/voice.json` 固定。
 - 真实第三方服务商的 Key、网络和计费行为未在本次本地验证中实测；后端以 mock HTTP 单测覆盖 401/403、404/405/501、超时、空列表等分支。
-- `git diff --check` 仅提示 `py_modules/api_key.py`、`py_modules/plugin_settings.py` 的 CRLF 警告；主理人提交后若干净检出发生换行变化，需重新运行 `pnpm run build`、重新打包并更新本页 SHA-256。
+- 系统 `core.autocrlf=true`，本机干净检出会得到 CRLF 工作区；本次 ZIP 基于发布提交 `3137d4e` 的 LF 工作区快照构建。若从干净检出重新 build/打包导致字节变化，需按 `docs/release-checklist.md` §4 重新打包、校验并更新本页与 `docs/install-and-rollback.md`、`docs/release-checklist.md` 的 SHA-256。
 
 ## 许可证与署名
 

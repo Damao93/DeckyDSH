@@ -11,7 +11,7 @@
 |---|---|
 | 发布日期 | 2026-12-19 |
 | 版本（`package.json.version`） | `1.1.0` |
-| 构建输入（`git rev-parse HEAD`） | `992536d891554b72c160ee008d29c0f4ff572ccb`（基线 `Release v1.0.3`）+ 未提交工作区改动；发布提交由 `DeckyDSH主理人` 统一执行 |
+| 构建输入（`git rev-parse HEAD`） | 发布提交 `3137d4e9362fa2154cceda430d3f1e2f2d324437`（`feat: 多服务商改造 1.1.0`），已推送 `origin/feat/multi-provider`；改动基于 `992536d891554b72c160ee008d29c0f4ff572ccb`（`Release v1.0.3`）的工作区构建，提交后源码未变、工作区干净 |
 | ZIP 路径 | `C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.0.zip` |
 | ZIP 大小 | 214822 字节 |
 | ZIP 文件数 | 43 个文件（ZIP 条目 62） |
@@ -24,7 +24,7 @@
 ## 1. 发布门禁
 
 - [x] 工作分支为 `feat/multi-provider`，提交历史可追溯；没有把无关提交混入发布。  
-  证据：`git branch --show-current` 输出 `feat/multi-provider`；当前 HEAD `992536d891554b72c160ee008d29c0f4ff572ccb` 为基线 `Release v1.0.3`。发布改动尚在工作区（14 个已修改 + 21 个未跟踪新文件），由主理人统一提交后复核。
+  证据：`git branch --show-current` 输出 `feat/multi-provider`；发布提交 `3137d4e9362fa2154cceda430d3f1e2f2d324437`（`feat: 多服务商改造 1.1.0`），已推送 `origin/feat/multi-provider`；`git status --short` 为空。基线为 `992536d`（`Release v1.0.3`）。
 - [x] 三个全量命令全绿：`pnpm run typecheck`、`pnpm test`、`pnpm run build`。  
   证据：三条命令 exit 0；日志见 §2。
 - [x] 单独执行 Python 后端测试并通过，结果与 `pnpm test` 的后端部分一致。  
@@ -32,7 +32,7 @@
 - [x] 后端 mock 单测覆盖：URL 规范化、`/models` 拉取、401/404/超时、旧配置迁移、`acp.patch.yml` 生成、Key 脱敏。  
   证据：测试名见 §2.1；265 个后端用例全部通过（Windows 跳过 3 个 POSIX 用例）。
 - [x] `git status` / `git diff` 已检查；无 `.env`、Key、密码、令牌、个人 `settings.json` 进入 git。  
-  证据：见 §3；工作区扫描通过，提交尚未执行，主理人提交前需复核。
+  证据：见 §3；发布提交 `3137d4e` 后复核工作区干净、扫描通过。
 - [x] 发布 ZIP 已生成并通过结构、完整性、敏感文件检查。  
   证据：见 §4；`verify_release.py` exit 0，`zipfile -t` 输出 `Done testing`。
 - [x] SHA-256、版本、改动摘要、安装与回滚步骤已写入发布记录。  
@@ -66,9 +66,9 @@ python -m unittest discover -s tests -v
 
 ### 本次执行记录（2026-12-19）
 
-- 分支：`feat/multi-provider`；HEAD：`992536d891554b72c160ee008d29c0f4ff572ccb`（基线 `Release v1.0.3`）；发布改动未提交。
+- 分支：`feat/multi-provider`；发布提交：`3137d4e9362fa2154cceda430d3f1e2f2d324437`（基线 `992536d`）；已推送 `origin/feat/multi-provider`，工作区干净。
 - 环境：Node `v24.19.0`；pnpm `12.30.1`；Python `3.12.10`（`C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe`）。
-- 工作区：`git diff --stat` = `14 files changed, 693 insertions(+), 113 deletions(-)`；另有 21 个未跟踪新文件；合计 35 个文件。
+- 工作区（提交前）：`git diff --stat` = `14 files changed, 693 insertions(+), 113 deletions(-)`；另有 21 个新文件；合计 35 个文件。发布提交统计：`35 files changed, 5494 insertions(+), 113 deletions(-)`。
 
 | 检查 | 结果 | 日志 |
 |---|---|---|
@@ -117,7 +117,7 @@ git diff --check
 
 `git ls-files` 的扫描结果应为空。若仓库确有 `.env.example` 空白模板，它是允许的，但其中不得有真实 Key。
 
-本次结果：`git ls-files` 禁止模式无输出；`git status --short` 显示 35 个文件（14 个已修改 + 21 个未跟踪新文件）；`git diff --check` exit 0，仅 `py_modules/api_key.py`、`py_modules/plugin_settings.py` 的 CRLF 警告。`git diff --stat`：`14 files changed, 693 insertions(+), 113 deletions(-)`。
+本次结果：`git ls-files` 禁止模式无输出；提交前 `git status --short` 显示 35 个文件（14 个已修改 + 21 个未跟踪新文件）；`git diff --check` exit 0，仅 `py_modules/api_key.py`、`py_modules/plugin_settings.py` 的 CRLF 警告。`git diff --stat`：`14 files changed, 693 insertions(+), 113 deletions(-)`。发布提交 `3137d4e` 后 `git status --short` 为空。
 
 ### 3.2 密钥形态扫描（跟踪文件 + 未跟踪的非忽略文件）
 
@@ -144,7 +144,7 @@ if ($hits) { $hits } else { 'No secret-shaped matches in tracked/untracked text 
 
 该扫描是启发式的，不代替人工检查 `git diff`；测试夹具里的假 Key 如被扫描到，要在证据里说明其来源并确认不是真实凭据。
 
-本次结果：两条 `git grep` 只命中 `tests/backend/test_log.py:18` 的测试假 Key 夹具；该文件中的 `test_api_key_and_home_never_reach_the_file` 断言该假 Key 与主目录不写入日志，不是真实凭据。113 个文本文件补充扫描无命中（日志：`C:\Users\Administrator\AppData\Local\Temp\deckydsh-t4-grep-tracked.log`、`deckydsh-t4-grep-untracked.log`）。
+本次结果：两条 `git grep` 只命中 `tests/backend/test_log.py:18` 的测试假 Key 夹具；该文件中的 `test_api_key_and_home_never_reach_the_file` 断言该假 Key 与主目录不写入日志，不是真实凭据。提交后主理人以 `git grep --untracked` 复核，仍只命中该夹具。113 个文本文件补充扫描无命中（日志：`C:\Users\Administrator\AppData\Local\Temp\deckydsh-t4-grep-tracked.log`、`deckydsh-t4-grep-untracked.log`）。
 
 ### 3.3 本地环境文件
 
@@ -171,7 +171,7 @@ if ($hits) { $hits } else { 'No secret-shaped matches in dist/ and out/' }
 
 ## 4. 打包与 ZIP 校验
 
-确认 `package.json.version` 为本次发布版本。本次由 `Decky测试发布组` 按 T4 派工将 `package.json.version` 由 `1.0.3` 改为 `1.1.0`（仅该字段），由 `DeckyDSH主理人` 复核；发布提交由主理人统一执行。在仓库根执行：
+确认 `package.json.version` 为本次发布版本。本次由 `Decky测试发布组` 按 T4 派工将 `package.json.version` 由 `1.0.3` 改为 `1.1.0`（仅该字段），由 `DeckyDSH主理人` 复核；发布提交 `3137d4e` 已执行并推送。在仓库根执行：
 
 ```powershell
 pnpm run build
@@ -201,7 +201,7 @@ Get-FileHash -Algorithm SHA256 out\DeckyDSH.1.1.0.zip
 - `Get-FileHash -Algorithm SHA256 out\DeckyDSH.1.1.0.zip` 输出同一 SHA-256（大写显示）。
 - ZIP 结构：顶层唯一 `DeckyDSH/`；`plugin.json` 的 `flags` 为 `[]`；`package.json.version` 为 `1.1.0`；`dist/index.js` 281929 字节；`py_modules/` 19 个文件；`skills/` 29 个条目；`runtime/manifest.json`、`runtime/voice.json`、`dsh/LICENSE` 存在；不含 `docs/`、`scripts/`、`handoff.md`。
 - `scripts\package_release.py` 的单独 stdout 日志未留存；ZIP 的路径、版本、文件数、大小、SHA-256 已由 `verify_release.py`、`zipfile -t`、`Get-FileHash` 独立复核。ZIP 生成时间为 2026-12-19 17:54:43。
-- 发布文档回填不改变本次 ZIP SHA（ZIP 不含 `docs/`、`scripts/`、`handoff.md`）；若主理人提交后源码或换行变化，必须重新运行 `pnpm run build`、重新打包并更新全部记录。
+- 发布文档回填与发布提交不改变本次 ZIP SHA（ZIP 不含 `docs/`、`scripts/`、`handoff.md`）；提交 `3137d4e` 后复核 SHA-256 仍为 `70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b`。若源码或换行变化，必须重新运行 `pnpm run build`、重新打包并更新全部记录。
 
 ## 5. 需求逐条验收矩阵
 
@@ -210,7 +210,7 @@ Get-FileHash -Algorithm SHA256 out\DeckyDSH.1.1.0.zip
 
 | 编号 | 需求点 | 验证方式与证据 | 状态 |
 |---|---|---|---|
-| P1 | Fork、克隆、子模块初始化、`feat/multi-provider` 分支 | `git remote -v`：origin=`Damao93/DeckyDSH`、upstream=`Qiming-Liu/DeckyDSH`；`git submodule status`：`ddac96760b6edf8fa0fe17cbdcf0b512f4c12b2c dsh`；`git branch --show-current`：`feat/multi-provider`；HEAD `992536d`（基线） | 通过 |
+| P1 | Fork、克隆、子模块初始化、`feat/multi-provider` 分支 | `git remote -v`：origin=`Damao93/DeckyDSH`、upstream=`Qiming-Liu/DeckyDSH`；`git submodule status`：`ddac96760b6edf8fa0fe17cbdcf0b512f4c12b2c dsh`；`git branch --show-current`：`feat/multi-provider`；发布提交 `3137d4e`（已推送），基线 `992536d` | 通过 |
 | P2 | 保留上游署名与许可证 | `package.json` 保留 author/repository；ZIP 内 `DeckyDSH/dsh/LICENSE`；上游根无 LICENSE（已核实，不伪造）；`docs/change-summary.md` 许可证段 | 通过 |
 | R1.1 | 7 个预设：DeepSeek 官方、OpenAI、OpenRouter、Gemini、SiliconFlow、Ollama/llama.cpp、自定义 | `py_modules/providers.py` 的 `PRESETS`；`test_every_preset_has_one_route_and_one_protocol_family`、`test_a_fresh_provider_block_matches_its_preset`；`tests/frontend/providers.test.mjs` 的 `every preset is listed once and its default protocol is one it offers`、`presets carry the agreed defaults` | 通过 |
 | R1.2 | 四种协议可选，且服务商只使用一种协议 | `py_modules/providers.py`、`chat.py` 生成逻辑；`test_every_preset_has_one_route_and_one_protocol_family`、`test_a_non_deepseek_provider_gets_its_own_route_and_protocol`、`test_bad_values_fall_back_when_reading_and_raise_when_saving`；前端 `protocol labels are distinct translated keys` | 通过 |
@@ -232,7 +232,7 @@ Get-FileHash -Algorithm SHA256 out\DeckyDSH.1.1.0.zip
 | T2 | `pnpm run typecheck` | exit 0；日志 `deckydsh-t4-typecheck-final.log` | 通过 |
 | T3 | `pnpm test`（前端 + 后端） | exit 0；前端 24/24，后端 265，skipped 3；日志 `deckydsh-t4-pnpm-test.log` | 通过 |
 | T4 | `pnpm run build` | exit 0；`dist/index.js` 281929 字节，`created dist in 5.2s`；日志 `deckydsh-t4-build.log` | 通过 |
-| T5 | 无敏感文件进入 git | `git ls-files` 禁止模式无命中；`git grep`（含 `--untracked`）仅命中 `test_log.py:18` 假 Key 夹具；113 文件补充扫描、`dist/`+`out/` 扫描无命中；`Test-Path .env`/`settings.json` 均 False。**发布提交尚未执行**，由主理人提交前复核 | 通过 |
+| T5 | 无敏感文件进入 git | `git ls-files` 禁止模式无命中；`git grep`（含 `--untracked`）仅命中 `test_log.py:18` 假 Key 夹具；113 文件补充扫描、`dist/`+`out/` 扫描无命中；`Test-Path .env`/`settings.json` 均 False。**发布提交 `3137d4e` 已执行**，提交后工作区干净、扫描通过 | 通过 |
 | T6 | 标准 ZIP、完整性、SHA-256 | `verify_release.py` exit 0；`zipfile -t` 输出 `Done testing`；`Get-FileHash` 同哈希；43 文件 / 214822 字节 / 62 条目 | 通过 |
 | T7 | 安装与回滚文档 | `docs/install-and-rollback.md` 已回填 1.1.0 版本、SHA-256、构建输入与校验输出；与本清单 §0/§4 一致 | 通过 |
 
@@ -289,4 +289,4 @@ Get-FileHash -Algorithm SHA256 out\DeckyDSH.1.1.0.zip
 - 上游仓库根目录没有 LICENSE 文件；`dsh` 子模块的 `LICENSE` 保留并随 ZIP 分发，不伪造根许可证。
 - 运行时和语音模型不在 ZIP 内，首次使用需要联网下载；其版本与 SHA-256 由 `runtime/manifest.json` / `runtime/voice.json` 固定。
 - 真实第三方服务商的 Key、网络和计费行为未在本次本地验证中实测；后端以 mock HTTP 单测覆盖 401/403、404/405/501、超时、空列表等分支。
-- `git diff --check` 仅提示 `py_modules/api_key.py`、`py_modules/plugin_settings.py` 的 CRLF 警告；主理人提交后若干净检出发生换行变化，需重新运行 `pnpm run build`、重新打包并更新本文件与 `docs/change-summary.md`、`docs/install-and-rollback.md` 的 SHA-256。
+- 系统 `core.autocrlf=true`，本机干净检出会得到 CRLF 工作区；本次 ZIP 基于发布提交 `3137d4e` 的 LF 工作区快照构建。若从干净检出重新 build/打包导致字节变化，需按 §4 重新打包、校验并更新本文件与 `docs/change-summary.md`、`docs/install-and-rollback.md` 的 SHA-256。

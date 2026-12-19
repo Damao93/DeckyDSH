@@ -7,11 +7,11 @@
 > - 产物：`C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.0.zip`
 > - SHA-256：`70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b`
 > - 大小 / 文件数：214822 字节 / 43 个文件（ZIP 条目 62）
-> - 构建输入：`992536d891554b72c160ee008d29c0f4ff572ccb`（基线 `Release v1.0.3`）+ 未提交工作区改动；发布提交由 `DeckyDSH主理人` 统一执行
+> - 构建输入：发布提交 `3137d4e9362fa2154cceda430d3f1e2f2d324437`（`feat: 多服务商改造 1.1.0`，已推送 `origin/feat/multi-provider`）；改动基于 `992536d891554b72c160ee008d29c0f4ff572ccb`（`Release v1.0.3`）的工作区构建
 > - 发布日期：2026-12-19
 > - 校验：`python scripts\verify_release.py --zip out\DeckyDSH.1.1.0.zip --version 1.1.0` exit 0；`python -m zipfile -t out\DeckyDSH.1.1.0.zip` exit 0（`Done testing`）；`Get-FileHash` 输出同哈希
 >
-> 本记录对应 1.1.0 发布包。若主理人提交后源码或换行发生变化，必须重新打包并更新本页 SHA-256。
+> 本记录对应 1.1.0 发布包。发布提交后已复核 ZIP SHA-256 未变；若源码或换行发生变化，必须重新打包并更新本页 SHA-256。
 
 ## 1. 发布包与完整性
 
