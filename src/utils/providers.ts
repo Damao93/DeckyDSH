@@ -1,4 +1,4 @@
-import type { ProviderModel, ProviderPreset, ProviderProtocol, ProviderSettings } from "./backend";
+import type { ProviderKeyTarget, ProviderModel, ProviderPreset, ProviderProtocol, ProviderSettings } from "./backend";
 import type { Translations } from "./locales";
 
 /**
@@ -120,15 +120,28 @@ export function providerKeyReady(provider: ProviderSettings, hasApiKey: boolean)
 }
 
 /**
- * Whether the wizard should show the key handoff for the saved provider. A
- * strictly keyless provider (Ollama) never offers one; a custom relay only
- * shows it after the player expands the optional key area. An unsaved draft
- * still belongs to the previous provider, so it must not receive a key for
- * the new one.
+ * The endpoint a phone hand-off is for, computed from the provider being
+ * edited. Ollama has no key variable and never gets one; a custom relay only
+ * gets one after the player expands its optional key area; an empty base URL
+ * has nowhere to send a key. DeepSeek's official route always uses its fixed
+ * preset URL. The target never includes the key or the model.
  */
-export function providerKeyEntryVisible(provider: ProviderSettings, dirty: boolean, expanded = false): boolean {
+export function providerKeyTarget(provider: ProviderSettings, expanded = false): ProviderKeyTarget | null {
   const info = PRESETS[provider.preset];
-  return !dirty && (!info.keyOptional || (info.keyConfigurable && expanded));
+  if (!info.keyConfigurable) return null;
+  if (info.keyOptional && !expanded) return null;
+  const baseUrl = info.fixedBaseUrl ? info.baseUrl : provider.base_url.trim().replace(/\/+$/, "");
+  if (!baseUrl) return null;
+  return { preset: provider.preset, protocol: provider.protocol, base_url: baseUrl };
+}
+
+/**
+ * Whether the wizard should show the key handoff for the provider being
+ * edited. It follows the draft target, so changing provider or base URL does
+ * not hide the QR code; saving the provider is no longer required first.
+ */
+export function providerKeyEntryVisible(provider: ProviderSettings, expanded = false): boolean {
+  return providerKeyTarget(provider, expanded) !== null;
 }
 
 /**

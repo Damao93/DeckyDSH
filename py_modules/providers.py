@@ -356,6 +356,33 @@ def normalize_provider(raw, strict: bool = False, legacy_model: str | None = Non
     }
 
 
+def key_target(raw) -> dict:
+    """The provider a key hand-off is for: a draft's three fields, checked and normalized.
+
+    The frontend sends the provider it is editing, which may not be saved yet. Only the
+    three fields that choose the endpoint are accepted, so a key, model or any other
+    setting can never ride along. Anything invalid raises ValueError; nothing is guessed.
+    """
+    if not isinstance(raw, dict):
+        raise ValueError("target 必须是对象")
+    if set(raw) != {"preset", "protocol", "base_url"}:
+        raise ValueError("target 只能包含 preset、protocol、base_url")
+    preset, protocol, base_url = raw["preset"], raw["protocol"], raw["base_url"]
+    if not isinstance(preset, str) or preset not in PRESETS:
+        raise ValueError("未知的服务商预设")
+    info = PRESETS[preset]
+    if not info["env_name"]:
+        raise ValueError("该服务商不需要 API Key")
+    if not isinstance(protocol, str) or protocol not in info["protocols"]:
+        raise ValueError("该服务商预设不支持所选协议")
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise ValueError("Base URL 不能为空")
+    base_url = normalize_base_url(base_url)
+    if info["fixed_base_url"] and base_url != normalize_base_url(info["base_url"]):
+        raise ValueError("该服务商预设只能使用官方 Base URL")
+    return {"preset": preset, "protocol": protocol, "base_url": base_url, "env_name": info["env_name"]}
+
+
 def provider_block(values: dict, strict: bool = False) -> dict:
     """The provider block of settings `values`, migrating a legacy top-level model."""
     raw = values.get("provider") if isinstance(values, dict) else None

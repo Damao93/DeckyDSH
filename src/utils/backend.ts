@@ -67,6 +67,17 @@ export interface Settings {
   notify_on_reply: boolean;
 }
 
+/**
+ * The provider endpoint a phone hand-off is for. A draft can start a hand-off
+ * before it is saved, so the backend needs the target explicitly; it never
+ * carries the key or the model.
+ */
+export interface ProviderKeyTarget {
+  preset: ProviderPreset;
+  protocol: ProviderProtocol;
+  base_url: string;
+}
+
 /** What save_settings accepts. `provider` is always sent whole. */
 export type SettingsChanges = Partial<Omit<Settings, "provider">> & { provider?: ProviderSettings };
 
@@ -102,9 +113,9 @@ export interface KeyHandoffState {
   phase: "off" | "waiting" | "saved" | "unavailable";
   url: string | null;
 }
-export const keyHandoffStart = callable<[language: string], KeyHandoffState>("key_handoff_start");
+export const keyHandoffStart = callable<[language: string, provider: string, target: ProviderKeyTarget], KeyHandoffState>("key_handoff_start");
 export const keyHandoffState = callable<[], KeyHandoffState>("key_handoff_state");
-export const keyHandoffStop = callable<[], void>("key_handoff_stop");
+export const keyHandoffStop = callable<[target?: ProviderKeyTarget], void>("key_handoff_stop");
 export const getSettings = callable<[], SettingsView>("get_settings");
 /** The installed test build whose notice is still to be shown, or "" (also for a release). */
 export const testNotice = callable<[], string>("test_notice");

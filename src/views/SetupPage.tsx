@@ -2,7 +2,7 @@ import { DialogButton, Dropdown, Focusable, Navigation, TextField, ToggleField }
 import { CSSProperties, ReactNode, useEffect, useRef, useState } from "react";
 import {
   cancelInstall, checkApiKey, getInstallState, getSettings, getStatus, InstallState, Permission,
-  ProviderPreset, ProviderProtocol, RuntimeStatus, saveSettings, Settings, SettingsChanges, SettingsView, startInstall, voiceInstallCancel,
+  ProviderKeyTarget, ProviderPreset, ProviderProtocol, RuntimeStatus, saveSettings, Settings, SettingsChanges, SettingsView, startInstall, voiceInstallCancel,
   voiceInstallStart, voiceInstallState,
   keyHandoffStart, keyHandoffState, KeyHandoffState, keyHandoffStop,
 } from "../utils/backend";
@@ -10,9 +10,9 @@ import { megabytes } from "../utils/format";
 import { getLanguage, PLUGIN_NAME, useT } from "../utils/i18n";
 import {
   PRESET_ORDER, PRESETS, keyStepHeaderButtons, protocolLabelKey, providerKeyEntryVisible, providerKeyInputVisible,
-  providerKeyReady,
+  providerKeyReady, providerKeyTarget,
 } from "../utils/providers";
-import { formatFetchedAt, providerHandoffKey } from "../utils/providerForm";
+import { formatFetchedAt, providerTargetKey, savedKeyUsable } from "../utils/providerForm";
 import { takeSetupStartOver } from "../utils/routes";
 import QrCode from "./QrCode";
 import { useProviderForm } from "./ProviderSettings";
@@ -328,12 +328,20 @@ function KeyStep({ t, settings, onChange, onRefresh, onNext }: {
   onRefresh: () => Promise<void>;
   onNext: () => void;
 }) {
+  const [keyExpanded, setKeyExpanded] = useState(false);
+  const [handoffSavedKey, setHandoffSavedKey] = useState<string | null>(null);
   const {
     draft, setDraft, key, setKey, notice, busy, saving, working, info, dirty, keyDescription,
     modelOptions, choosePreset, chooseProtocol, saveProvider, saveKey, fetchModelList,
     testConnection, clearKeyNotice,
   } = useProviderForm({
     t, settings, onChange, onRefresh, verifyKey: checkApiKey,
+    // A phone hand-off can run before the provider is saved. Once the phone
+    // sent the key for the draft target, empty-key model probes may use it.
+    draftKeyReady: current => {
+      const target = providerKeyTarget(current, keyExpanded);
+      return target !== null && providerTargetKey(target) === handoffSavedKey;
+    },
     onKeySaved: () => {
       // A custom relay can keep working without a key, so saving one there
       // refreshes the step and shows the masked hint instead of advancing.
@@ -341,32 +349,35 @@ function KeyStep({ t, settings, onChange, onRefresh, onNext }: {
     },
   });
 
-  const [keyExpanded, setKeyExpanded] = useState(false);
-  const [handoffDoneKey, setHandoffDoneKey] = useState<string | null>(null);
-  const handoffKey = providerHandoffKey(settings.provider);
   // Switching presets closes the optional custom key area again.
   useEffect(() => { setKeyExpanded(false); }, [draft.preset]);
-  // A new saved provider starts with a fresh handoff QR.
-  useEffect(() => { setHandoffDoneKey(null); }, [handoffKey]);
 
-  // The QR code and key handling belong to the provider that is actually saved.
-  // A draft switch has not reached the backend yet, so it must not show a QR
-  // code or save a key for the previous provider. The manual field is available
-  // earlier only so "Get models" can authenticate against the provider being
-  // edited. Unsaved edits only disable the save button and hide the QR code;
-  // whether the key is optional is a property of the saved preset alone.
+  // The QR code and key hand-off follow the draft target, so a provider can
+  // receive its key before it is saved. Saving still needs the key or models.
+  // The header keeps following the saved preset; the key-optional note below
+  // follows the draft preset.
   const keyOptional = PRESETS[settings.provider.preset].keyOptional;
+  const draftProviderName = t(PRESETS[draft.preset].labelKey);
   const headerButtons = keyStepHeaderButtons(settings.provider, keyExpanded);
   const saveKeyDisabled = dirty || !key.trim() || working;
-  const keyEntryVisible = providerKeyEntryVisible(settings.provider, dirty, keyExpanded);
+  const keyTarget = providerKeyTarget(draft, keyExpanded);
+  const targetKey = keyTarget ? providerTargetKey(keyTarget) : "";
+  const draftKeyReady = targetKey !== "" && handoffSavedKey === targetKey;
+  const keyEntryVisible = providerKeyEntryVisible(draft, keyExpanded);
   const keyInputVisible = providerKeyInputVisible(draft, keyExpanded);
+  const savedKeyMatches = savedKeyUsable(draft, settings.provider, settings.has_api_key);
   const providerNotice = notice?.scope === "provider" ? notice : null;
   const keyNotice = notice?.scope === "key" ? notice : null;
   const providerColor = providerNotice?.tone === "ok" ? colors.success
     : providerNotice?.tone === "error" ? colors.danger : colors.muted;
   const keyColor = keyNotice?.tone === "ok" ? colors.success
     : keyNotice?.tone === "error" ? colors.danger : colors.muted;
-  const keyMessage = keyNotice?.text ?? (settings.has_api_key ? t("keySaved") : t("keyWhere"));
+  const keyMessage = keyNotice?.text ?? (
+    savedKeyMatches ? t("keySaved")
+      : draftKeyReady ? t("providerKeyDraftReady")
+      : dirty ? t("providerKeyDraftHint")
+      : t("keyWhere")
+  );
 
   return <>
     <Header icon={<KeyIcon size={24} />} title={t("keyTitle")}>
@@ -472,17 +483,19 @@ function KeyStep({ t, settings, onChange, onRefresh, onNext }: {
 
     {keyInputVisible
       ? <>
-          {keyEntryVisible && handoffDoneKey !== handoffKey && (
+          {keyEntryVisible && keyTarget && (
             <PhoneHandoff
-              key={handoffKey}
+              key={targetKey}
               t={t}
-              onSaved={() => {
-                if (keyOptional) {
-                  setHandoffDoneKey(handoffKey);
-                  void onRefresh();
-                } else {
-                  onNext();
-                }
+              provider={draftProviderName}
+              target={keyTarget}
+              targetKey={targetKey}
+              onSaved={savedTargetKey => {
+                setHandoffSavedKey(savedTargetKey);
+                void onRefresh();
+                // Only a saved provider that requires a key advances by itself;
+                // a draft or a key-optional relay keeps the success card visible.
+                if (!dirty && !keyOptional) onNext();
               }}
             />
           )}
@@ -490,7 +503,7 @@ function KeyStep({ t, settings, onChange, onRefresh, onNext }: {
             {/* Steam's field adds a bottom margin that leaves a gap above the message. */}
             <style>{".dsh-key-field .DialogInputLabelGroup { margin-bottom: 0 !important; }"}</style>
             <div style={{ margin: "4px 0 0 4px", fontSize: 14, color: colors.muted }}>
-              {keyEntryVisible ? t("keyManual") : t("providerKeyFetchFirst")}
+              {keyEntryVisible ? t("keyManual", { provider: draftProviderName }) : t("providerKeyFetchFirst")}
             </div>
             <TextField
               label={t("keyLabel")}
@@ -502,16 +515,12 @@ function KeyStep({ t, settings, onChange, onRefresh, onNext }: {
               description={keyDescription}
               onChange={event => { setKey(event.currentTarget.value); clearKeyNotice(); }}
             />
-            {keyEntryVisible
-              ? <>
-                  <div style={{ fontSize: 15, color: keyColor }}>{keyMessage}</div>
-                  {settings.has_api_key && (
-                    <div style={{ fontSize: 14, color: colors.muted }}>
-                      {t("providerKeySaved", { masked: settings.api_key_masked })}
-                    </div>
-                  )}
-                </>
-              : null}
+            <div style={{ fontSize: 15, color: keyColor }}>{keyMessage}</div>
+            {savedKeyMatches && (
+              <div style={{ fontSize: 14, color: colors.muted }}>
+                {t("providerKeySaved", { masked: settings.api_key_masked })}
+              </div>
+            )}
           </div>
           {info.keyOptional && info.keyConfigurable && (
             <Focusable flow-children="row" style={buttonRow}>
@@ -519,7 +528,7 @@ function KeyStep({ t, settings, onChange, onRefresh, onNext }: {
             </Focusable>
           )}
         </>
-      : keyOptional
+      : info.keyOptional
         ? <>
             <div style={{ ...providerBox, flexDirection: "row", alignItems: "center", color: colors.success }}>
               <CheckIcon size={20} />
@@ -540,34 +549,47 @@ function KeyStep({ t, settings, onChange, onRefresh, onNext }: {
 const HANDOFF_POLL_MS = 1000;
 
 /** A QR code a phone on the same network scans to send the key here, so nobody types it on the handheld. */
-function PhoneHandoff({ t, onSaved }: { t: T; onSaved: () => void }) {
+function PhoneHandoff({ t, provider, target, targetKey, onSaved }: {
+  t: T;
+  provider: string;
+  target: ProviderKeyTarget;
+  targetKey: string;
+  onSaved: (targetKey: string) => void;
+}) {
   const [state, setState] = useState<KeyHandoffState | null>(null);
 
   useEffect(() => {
     let live = true;
-    void keyHandoffStart(getLanguage()).then(next => { if (live) setState(next); });
-    return () => { live = false; void keyHandoffStop(); };
-  }, []);
+    void keyHandoffStart(getLanguage(), provider, target).then(next => { if (live) setState(next); });
+    return () => { live = false; void keyHandoffStop(target); };
+  }, [targetKey]);
   const waiting = state?.phase === "waiting";
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => { void keyHandoffState().then(setState); }, HANDOFF_POLL_MS);
     return () => clearInterval(timer);
   }, [waiting]);
-  useEffect(() => { if (state?.phase === "saved") onSaved(); }, [state?.phase]);
+  useEffect(() => { if (state?.phase === "saved") onSaved(targetKey); }, [state?.phase]);
 
   const card: CSSProperties = {
     maxWidth: 900, boxSizing: "border-box", background: colors.card, border: "1px solid rgba(124,196,255,.25)",
     borderRadius: 4, padding: "16px 18px", display: "flex", alignItems: "center", gap: 20,
   };
   if (!state) return <div style={card}>{t("checking")}</div>;
+  if (state.phase === "saved")
+    return <div style={{ ...card, color: colors.success }}>
+      <CheckIcon size={22} />
+      <div style={{ flex: 1, minWidth: 0, fontSize: 16, color: colors.text }}>
+        {t("phoneSaved", { provider })}
+      </div>
+    </div>;
   if (state.phase === "unavailable" || state.phase === "off" || !state.url)
     return <div style={{ ...card, color: colors.muted }}><PhoneIcon size={22} />{t("phoneUnavailable")}</div>;
   return <div style={card}>
     <QrCode text={state.url} label={t("phoneQr")} size={150} />
     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 18, fontWeight: 700 }}>
-        <PhoneIcon size={20} color={colors.accentText} />{t("phoneTitle")}
+        <PhoneIcon size={20} color={colors.accentText} />{t("phoneTitle", { provider })}
       </div>
       <div style={{ color: colors.muted, fontSize: 14 }}>{t("phoneBody")}</div>
       <div style={{ ...mono, fontSize: 13, color: colors.soft, overflowWrap: "anywhere" }}>{state.url}</div>

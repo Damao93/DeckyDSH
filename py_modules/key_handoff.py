@@ -16,6 +16,7 @@ import secrets
 import socket
 import socketserver
 import threading
+import unicodedata
 import urllib.parse
 
 import api_key
@@ -24,6 +25,23 @@ PORTS = range(8765, 8785)
 TTL = 600
 MAX_BAD_TOKENS = 20
 MAX_BODY = 4096
+MAX_PROVIDER = 64
+TARGET_FIELDS = ("preset", "protocol", "base_url", "env_name")
+
+
+def _target_copy(target) -> dict | None:
+    """The hand-off target reduced to its four plain text fields; None when absent."""
+    if target is None:
+        return None
+    if not isinstance(target, dict):
+        raise ValueError("invalid target")
+    copied = {}
+    for field in TARGET_FIELDS:
+        value = target.get(field)
+        if not isinstance(value, str) or not value:
+            raise ValueError("invalid target")
+        copied[field] = value
+    return copied
 
 
 def lan_address() -> str | None:
@@ -51,15 +69,29 @@ class KeyHandoff:
         self._token = ""
         self._url: str | None = None
         self._language = "en"
+        self._provider = ""
+        self._target: dict | None = None
         self._phase = "off"  # off | waiting | saved | unavailable
         self._bad_tokens = 0
 
-    def start(self, language: str = "en") -> dict:
+    def start(self, language: str = "en", provider: str = "", target=None) -> dict:
         with self._lock:
             self._language = language if language in PAGES else "en"
-            if self._server:
+            self._provider = _provider_name(provider)
+            try:
+                wanted = _target_copy(target)
+            except ValueError:
+                self._close("unavailable")
+                self._target = None
                 return self._snapshot()
-            if not self._available():
+            if self._server and wanted == self._target:
+                return self._snapshot()
+            if self._server:
+                self._close("off")
+            self._target = wanted
+            # A target carries its own endpoint, so a saved provider without a key
+            # (Ollama, for example) must not block the draft's hand-off.
+            if wanted is None and not self._available():
                 self._phase, self._url = "unavailable", None
                 return self._snapshot()
             address = self._address()
@@ -79,6 +111,36 @@ class KeyHandoff:
     def stop(self) -> None:
         with self._lock:
             self._close("off" if self._phase != "saved" else "saved")
+            self._target = None
+
+    def stop_target(self, target) -> bool:
+        """Stop only when this target owns the hand-off; a stale cleanup is ignored."""
+        with self._lock:
+            if self._target is None:
+                return False
+            try:
+                wanted = _target_copy(target)
+            except ValueError:
+                return False
+            if wanted != self._target:
+                return False
+            self._close("off" if self._phase != "saved" else "saved")
+            self._target = None
+            return True
+
+    def invalidate(self) -> dict:
+        """Refuse the hand-off: stop serving, forget its target, never fall back."""
+        with self._lock:
+            self._close("unavailable")
+            self._target = None
+            return self._snapshot()
+
+    def saved_target(self) -> dict | None:
+        """The target whose key was just saved, while the hand-off is in its saved phase."""
+        with self._lock:
+            if self._phase != "saved" or self._target is None:
+                return None
+            return dict(self._target)
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -114,26 +176,37 @@ class KeyHandoff:
     # Called from the server's threads.
     def _token_ok(self, token: str) -> bool:
         with self._lock:
-            if self._phase != "waiting":
-                return False
-            if token and hmac.compare_digest(token, self._token):
-                return True
-            self._bad_tokens += 1
-            if self._bad_tokens >= MAX_BAD_TOKENS:
-                self._close("off")
+            return self._token_ok_locked(token)
+
+    def _token_ok_locked(self, token: str) -> bool:
+        """Caller holds the lock."""
+        if self._phase != "waiting":
             return False
+        if token and hmac.compare_digest(token, self._token):
+            return True
+        self._bad_tokens += 1
+        if self._bad_tokens >= MAX_BAD_TOKENS:
+            self._close("off")
+        return False
 
     def _receive(self, token: str, key: str) -> tuple[int, str]:
-        if not self._token_ok(token):
-            return 403, "expired"
-        result = self._check(key)
+        with self._lock:
+            target = dict(self._target) if self._target is not None else None
+            if not self._token_ok_locked(token):
+                return 403, "expired"
+        result = self._check(key, target) if target is not None else self._check(key)
         if result != "ok":
             return 200, result
         with self._lock:
             if self._phase != "waiting" or not hmac.compare_digest(token, self._token):
                 return 403, "expired"
+            if target is not None and self._target != target:
+                return 403, "expired"
             try:
-                self._save(key)
+                if target is not None:
+                    self._save(key, target)
+                else:
+                    self._save(key)
             except ValueError:
                 return 200, "invalid"
             self._close("saved")
@@ -143,7 +216,7 @@ class KeyHandoff:
 
     def _page(self) -> str:
         with self._lock:
-            return render_page(self._language)
+            return render_page(self._language, self._provider)
 
 
 class _Server(http.server.ThreadingHTTPServer):
@@ -236,6 +309,24 @@ PAGES = {
     },
 }
 
+PROVIDER_PAGES = {
+    "en": {
+        "title": "DeckyDSH · {provider} API key",
+        "lead": "Paste your {provider} API key. It goes straight to your handheld on this network.",
+        "where": "Create a key in your {provider} console, then paste it here.",
+    },
+    "zh-CN": {
+        "title": "DeckyDSH · {provider} API Key",
+        "lead": "粘贴你的 {provider} API Key，它会通过当前网络直接发到掌机上。",
+        "where": "在 {provider} 控制台创建 Key 后粘贴到这里。",
+    },
+    "zh-TW": {
+        "title": "DeckyDSH · {provider} API Key",
+        "lead": "貼上你的 {provider} API Key，它會透過目前網路直接傳到掌機上。",
+        "where": "在 {provider} 控制台建立 Key 後貼到這裡。",
+    },
+}
+
 EXPIRED_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DeckyDSH</title><body style="font:16px/1.5 system-ui,sans-serif;background:#0e141b;color:#dcdedf;padding:24px">
 <p>This link has expired. Open the key step on your handheld again.</p><p>链接已失效，请在掌机上重新打开填 Key 这一步。</p></body>"""
@@ -269,9 +360,26 @@ if(r==="ok"){{k.value="";f.remove();}}else if(r!=="expired"){{b.disabled=false;}
 </script></main></body></html>"""
 
 
-def render_page(language: str) -> str:
+def _provider_name(provider: object) -> str:
+    """The provider's display name as plain page text: control and invisible characters
+    dropped, whitespace collapsed, at most 64 characters."""
+    if not isinstance(provider, str):
+        return ""
+    text = "".join(
+        " " if character.isspace() else character
+        for character in provider
+        if character.isspace() or not unicodedata.category(character).startswith("C")
+    )
+    return " ".join(text.split())[:MAX_PROVIDER].rstrip()
+
+
+def render_page(language: str, provider: str = "") -> str:
     strings = PAGES.get(language, PAGES["en"])
-    escaped = {name: html.escape(value) for name, value in strings.items()}
-    messages = json.dumps({name: strings[name] for name in ("checking", "ok", "invalid", "network", "expired")},
+    provider_name = _provider_name(provider)
+    if provider_name:
+        templates = PROVIDER_PAGES.get(language, PROVIDER_PAGES["en"])
+        strings = {**strings, **{key: value.format(provider=provider_name) for key, value in templates.items()}}
+    escaped = {key: html.escape(value) for key, value in strings.items()}
+    messages = json.dumps({key: strings[key] for key in ("checking", "ok", "invalid", "network", "expired")},
                           ensure_ascii=False).replace("<", "\\u003c")
     return _TEMPLATE.format(messages=messages, **escaped)

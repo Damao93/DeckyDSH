@@ -62,6 +62,8 @@ export interface ProviderFormOptions {
   verifyKey?: (value: string) => Promise<KeyCheck>;
   /** Called after a verified key was saved, so the wizard can advance. */
   onKeySaved?: () => void | Promise<void>;
+  /** Whether the draft's hand-off target already has a key ready. */
+  draftKeyReady?: (draft: ProviderSettingsState) => boolean;
 }
 
 export interface ProviderFormState {
@@ -97,7 +99,7 @@ export interface ProviderFormState {
  * advance; Settings keeps its existing save-without-check behavior.
  */
 export function useProviderForm({
-  t, settings, onChange, onRefresh, verifyKey, onKeySaved,
+  t, settings, onChange, onRefresh, verifyKey, onKeySaved, draftKeyReady,
 }: ProviderFormOptions): ProviderFormState {
   const [draft, setDraft] = useState<ProviderSettingsState>(() => cloneProvider(settings.provider));
   const [key, setKey] = useState("");
@@ -111,7 +113,9 @@ export function useProviderForm({
   // controls stay on that provider until the switch itself is saved.
   const savedPreset = draft.preset === settings.provider.preset;
   // An empty key may only reuse the saved one for the saved endpoint.
-  const emptyKeyNotice = probeKeyNotice(draft, settings.provider, settings.has_api_key, info.keyOptional);
+  const emptyKeyNotice = (draftKeyReady?.(draft) ?? false)
+    ? null
+    : probeKeyNotice(draft, settings.provider, settings.has_api_key, info.keyOptional);
   const dirty = !sameProvider(draft, settings.provider);
   const keyDescription = info.keyOptional ? `${t("providerKeyHint")} ${t("providerKeyOptional")}.` : t("providerKeyHint");
 

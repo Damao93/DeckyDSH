@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { en, zhCN, zhTW } from "../../src/utils/locales.ts";
 import {
-  formatFetchedAt, probeKeyNotice, providerHandoffKey, providerModelOptions, sameProvider, savedKeyUsable, statusText,
+  formatFetchedAt, probeKeyNotice, providerModelOptions, providerTargetKey, sameProvider, savedKeyUsable, statusText,
 } from "../../src/utils/providerForm.ts";
 import {
   PRESETS, PRESET_ORDER, PROTOCOL_ORDER, keyStepHeaderButtons, modelIds, providerDefaults, providerKeyEntryVisible,
-  providerKeyInputVisible, providerKeyReady, protocolLabelKey,
+  providerKeyInputVisible, providerKeyReady, providerKeyTarget, protocolLabelKey,
 } from "../../src/utils/providers.ts";
 
 const provider = (overrides = {}) => ({
@@ -194,23 +194,44 @@ test("a saved provider is ready with a key or when its preset needs none", () =>
   assert.equal(providerKeyReady(provider({ preset: "custom", base_url: "https://relay.example/v1" }), false), true);
 });
 
-test("the key handoff is tied to every saved provider field it validates against", () => {
+test("the key handoff target is tied to the endpoint, never the model", () => {
   const saved = provider();
-  assert.equal(providerHandoffKey(saved), providerHandoffKey(provider()));
-  assert.notEqual(providerHandoffKey(saved), providerHandoffKey(provider({ preset: "openai", base_url: "https://api.openai.com/v1" })));
-  assert.notEqual(providerHandoffKey(saved), providerHandoffKey(provider({ protocol: "openai-responses" })));
-  assert.notEqual(providerHandoffKey(saved), providerHandoffKey(provider({ base_url: "https://relay.example/v1" })));
-  assert.notEqual(providerHandoffKey(saved), providerHandoffKey(provider({ model: "deepseek-v4-pro" })));
+  assert.deepEqual(providerKeyTarget(saved), {
+    preset: "deepseek", protocol: "openai-completions", base_url: "https://api.deepseek.com",
+  });
+  assert.equal(providerTargetKey(providerKeyTarget(saved)), providerTargetKey(providerKeyTarget(provider())));
+  // DeepSeek's official route is fixed, so editing the draft URL cannot move it.
+  assert.equal(providerTargetKey(providerKeyTarget(saved)), providerTargetKey(providerKeyTarget(provider({ base_url: "https://relay.example/v1" }))));
+  assert.notEqual(providerTargetKey(providerKeyTarget(saved)), providerTargetKey(providerKeyTarget(provider({ preset: "openai", base_url: "https://api.openai.com/v1" }))));
+  assert.notEqual(providerTargetKey(providerKeyTarget(saved)), providerTargetKey(providerKeyTarget(provider({ protocol: "openai-responses" }))));
+
+  const openai = provider({ preset: "openai", base_url: "https://api.openai.com/v1" });
+  assert.notEqual(
+    providerTargetKey(providerKeyTarget(openai)),
+    providerTargetKey(providerKeyTarget(provider({ preset: "openai", base_url: "https://relay.example/v1" }))),
+  );
+  // A trailing slash is the same endpoint and keeps the same target.
+  assert.equal(
+    providerTargetKey(providerKeyTarget(openai)),
+    providerTargetKey(providerKeyTarget(provider({ preset: "openai", base_url: "https://api.openai.com/v1/" }))),
+  );
+  // The model, vision switch and cached model list are not part of the target.
+  const edited = provider({ model: "deepseek-v4-pro", vision_enabled: false, models: [{ id: "deepseek-v4-pro" }] });
+  assert.deepEqual(providerKeyTarget(edited), providerKeyTarget(saved));
+  assert.equal(providerTargetKey(providerKeyTarget(edited)), providerTargetKey(providerKeyTarget(saved)));
 });
 
-test("the QR stays hidden for a draft or keyless preset; a keyed draft can still enter a key to fetch models", () => {
+test("the QR follows the draft endpoint, not whether it was saved; keyless presets still have no QR", () => {
   assert.equal(providerKeyEntryVisible(provider(), false), true);
   assert.equal(providerKeyEntryVisible(provider({ preset: "openai", base_url: "https://api.openai.com/v1" }), false), true);
-  // An unsaved draft still belongs to the previous saved provider.
-  assert.equal(providerKeyEntryVisible(provider(), true), false);
-  assert.equal(providerKeyEntryVisible(provider({ preset: "openai", base_url: "https://api.openai.com/v1" }), true), false);
+  // A draft with a required key can receive one before the provider is saved.
+  assert.equal(providerKeyEntryVisible(provider({ base_url: "https://draft.example/v1" }), true), true);
+  assert.equal(providerKeyEntryVisible(provider({ preset: "openai", base_url: "https://draft.example/v1" }), false), true);
+  // No base URL means no endpoint to send a key to.
+  assert.equal(providerKeyEntryVisible(provider({ preset: "openai", base_url: "   " })), false);
   // Local and custom endpoints are allowed to run without a key.
   assert.equal(providerKeyEntryVisible(provider({ preset: "ollama", base_url: "http://127.0.0.1:11434/v1" }), false), false);
+  assert.equal(providerKeyEntryVisible(provider({ preset: "ollama", base_url: "http://127.0.0.1:11434/v1" }), true), false);
   assert.equal(providerKeyEntryVisible(provider({ preset: "custom", base_url: "https://relay.example/v1" }), false), false);
   // A keyed draft needs its own key to fetch models before the provider is saved.
   assert.equal(providerKeyInputVisible(provider()), true);
@@ -224,16 +245,16 @@ test("custom exposes an optional key area on demand; Ollama never does", () => {
   const ollama = provider({ preset: "ollama", base_url: "http://127.0.0.1:11434/v1" });
   // Custom is keyless by default and only shows key controls after expanding.
   assert.equal(providerKeyEntryVisible(custom, false), false);
-  assert.equal(providerKeyEntryVisible(custom, false, true), true);
-  assert.equal(providerKeyEntryVisible(custom, true, true), false);
+  assert.equal(providerKeyEntryVisible(custom, true), true);
   assert.equal(providerKeyInputVisible(custom), false);
   assert.equal(providerKeyInputVisible(custom, true), true);
   // Ollama stays strictly keyless even when the flag is passed.
-  assert.equal(providerKeyEntryVisible(ollama, false, true), false);
+  assert.equal(providerKeyEntryVisible(ollama, false), false);
+  assert.equal(providerKeyEntryVisible(ollama, true), false);
   assert.equal(providerKeyInputVisible(ollama, true), false);
-  // Required-key presets keep their existing behavior with or without the flag.
+  // Required-key presets always offer a key, whether or not they are saved.
   assert.equal(providerKeyEntryVisible(provider(), false), true);
-  assert.equal(providerKeyEntryVisible(provider(), false, false), true);
+  assert.equal(providerKeyEntryVisible(provider(), true), true);
   assert.equal(providerKeyInputVisible(provider()), true);
   assert.equal(providerKeyInputVisible(provider(), false), true);
 });
@@ -248,10 +269,10 @@ test("the wizard and quick access panel use the saved provider, not a draft, for
   assert.match(panel, /Promise\.all\(\[getStatus\(\), getSettings\(\)\]\)/);
   assert.match(setup, /useProviderForm\(\{/);
   assert.match(setup, /verifyKey: checkApiKey/);
-  assert.match(setup, /providerKeyEntryVisible\(settings\.provider, dirty, keyExpanded\)/);
+  assert.match(setup, /providerKeyEntryVisible\(draft, keyExpanded\)/);
   assert.match(setup, /providerKeyInputVisible\(draft, keyExpanded\)/);
   assert.match(setup, /providerKeyFetchFirst/);
-  assert.match(setup, /<PhoneHandoff\s+key=\{handoffKey\}/);
+  assert.match(setup, /<PhoneHandoff\s+key=\{targetKey\}/);
   assert.match(setup, /keyOptionalNote/);
   assert.match(setup, /doneKeyNotNeeded/);
 });
@@ -273,7 +294,8 @@ test("the custom key area is opt-in, keeps the masked hint, and does not auto-ad
 
 test("the first-run key step no longer names DeepSeek as the only provider", () => {
   const keys = [
-    "setupBody", "keyTitle", "keyBody", "keyWhere", "phoneTitle", "phoneBody",
+    "setupBody", "keyTitle", "keyBody", "keyWhere", "phoneTitle", "phoneSaved", "phoneBody",
+    "providerKeyDraftHint", "providerKeyDraftReady",
     "keyInvalid", "keyNetwork", "keyOptionalNote", "safetyWarning", "doneKeyNotNeeded",
   ];
   for (const key of keys) {
@@ -312,13 +334,164 @@ test("the key step header follows the saved preset, never the unsaved edits", ()
   }
 
   // The component feeds the decision only the saved provider and expansion
-  // state; dirty only disables the save/check button and hides the QR code.
+  // state; dirty only disables the save/check button.
   const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
   assert.match(setup, /const keyOptional = PRESETS\[settings\.provider\.preset\]\.keyOptional;/);
   assert.doesNotMatch(setup, /!dirty && PRESETS\[settings\.provider\.preset\]\.keyOptional/);
+  assert.doesNotMatch(setup, /providerKeyEntryVisible\(settings\.provider, dirty/);
   assert.match(setup, /const headerButtons = keyStepHeaderButtons\(settings\.provider, keyExpanded\);/);
   assert.match(setup, /const saveKeyDisabled = dirty \|\| !key\.trim\(\) \|\| working;/);
   assert.match(setup, /disabled=\{saveKeyDisabled\}/);
   assert.match(setup, /\{headerButtons\.showLater && <Button onClick=\{onNext\}>\{t\("keyLater"\)\}<\/Button>\}/);
   assert.doesNotMatch(setup, /\n\s*<Button onClick=\{onNext\}>\{t\("keyLater"\)\}<\/Button>\n\s*<\/Header>/);
+});
+
+test("the phone handoff names the draft provider and carries only its endpoint", () => {
+  // Every preset has its own display name; the handoff gets that name, never
+  // the preset id, a key, a base URL or a model.
+  const names = new Set(PRESET_ORDER.map(preset => en[PRESETS[preset].labelKey]));
+  assert.equal(names.size, PRESET_ORDER.length);
+  for (const [name, catalog] of [["en", en], ["zhCN", zhCN], ["zhTW", zhTW]]) {
+    assert.match(catalog.phoneTitle, /\{provider\}/, `${name} phoneTitle`);
+    assert.match(catalog.keyManual, /\{provider\}/, `${name} keyManual`);
+  }
+
+  const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  // The draft preset is the source of the provider name.
+  assert.match(setup, /const draftProviderName = t\(PRESETS\[draft\.preset\]\.labelKey\);/);
+  // The QR card title and the manual fallback both name that provider.
+  assert.match(setup, /t\("phoneTitle", \{ provider \}\)/);
+  assert.match(setup, /t\("keyManual", \{ provider: draftProviderName \}\)/);
+  // The handoff remounts on every endpoint field it validates against, and
+  // the call carries only the language, display name and endpoint target.
+  assert.match(setup, /<PhoneHandoff\s+key=\{targetKey\}\s+t=\{t\}\s+provider=\{draftProviderName\}\s+target=\{keyTarget\}\s+targetKey=\{targetKey\}/);
+  assert.match(setup, /function PhoneHandoff\(\{ t, provider, target, targetKey, onSaved \}: \{/);
+  assert.match(setup, /keyHandoffStart\(getLanguage\(\), provider, target\)\.then\(/);
+  assert.match(setup, /keyHandoffStop\(target\)/);
+  assert.doesNotMatch(setup, /keyHandoffStart\([^)]*(api_key|apiKey|base_url|model)/);
+  assert.doesNotMatch(setup, /provider=\{[^}]*settings\.provider/);
+  assert.doesNotMatch(setup, /savedProviderName/);
+
+  // QR visibility follows the draft target: Ollama never offers one, a custom
+  // relay only after expanding its optional key area, and an unsaved keyed
+  // draft still shows one.
+  const ollama = provider({ preset: "ollama", base_url: "http://127.0.0.1:11434/v1" });
+  assert.equal(providerKeyEntryVisible(ollama, false), false);
+  assert.equal(providerKeyEntryVisible(ollama, true), false);
+  const custom = provider({ preset: "custom", base_url: "https://relay.example/v1" });
+  assert.equal(providerKeyEntryVisible(custom, false), false);
+  assert.equal(providerKeyEntryVisible(custom, true), true);
+  assert.equal(providerKeyEntryVisible(provider({ base_url: "https://draft.example/v1" })), true);
+  assert.match(setup, /\{keyEntryVisible && keyTarget && \(/);
+  assert.doesNotMatch(setup, /handoffDoneKey/);
+});
+
+test("a handoff target is built from the draft endpoint only", () => {
+  const deepseek = provider();
+  assert.deepEqual(providerKeyTarget(deepseek), {
+    preset: "deepseek", protocol: "openai-completions", base_url: "https://api.deepseek.com",
+  });
+  // Ollama has no key variable at all.
+  assert.equal(providerKeyTarget(provider({ preset: "ollama", base_url: "http://127.0.0.1:11434/v1" }), true), null);
+  // Custom is keyless until its optional area is expanded, and needs a URL.
+  const custom = provider({ preset: "custom", base_url: "https://relay.example/v1/", protocol: "anthropic-messages" });
+  assert.equal(providerKeyTarget(custom), null);
+  assert.deepEqual(providerKeyTarget(custom, true), {
+    preset: "custom", protocol: "anthropic-messages", base_url: "https://relay.example/v1",
+  });
+  assert.equal(providerKeyTarget(provider({ preset: "custom", base_url: "   " }), true), null);
+  // A required-key preset with no URL has nowhere to send a key.
+  assert.equal(providerKeyTarget(provider({ preset: "openai", base_url: "" })), null);
+  // The target has exactly the endpoint fields; no key, model or vision flag.
+  assert.deepEqual(Object.keys(providerKeyTarget(deepseek)).sort(), ["base_url", "preset", "protocol"]);
+  assert.doesNotMatch(JSON.stringify(providerKeyTarget(deepseek)), /deepseek-flash|api_key|vision/i);
+});
+
+test("the QR is shown for a dirty keyed draft and hidden without a target", () => {
+  const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  assert.match(setup, /const keyTarget = providerKeyTarget\(draft, keyExpanded\);/);
+  assert.match(setup, /const keyEntryVisible = providerKeyEntryVisible\(draft, keyExpanded\);/);
+  assert.match(setup, /\{keyEntryVisible && keyTarget && \(/);
+  assert.doesNotMatch(setup, /keyEntryVisible\s*=\s*providerKeyEntryVisible\([^)]*dirty/);
+  assert.doesNotMatch(setup, /!dirty[^\n]*(keyEntryVisible|keyTarget|PhoneHandoff)/);
+  // A dirty required-key draft and an expanded custom draft still get a target.
+  assert.notEqual(providerKeyTarget(provider({ base_url: "https://draft.example/v1" })), null);
+  assert.notEqual(providerKeyTarget(provider({ preset: "custom", base_url: "https://relay.example/v1" }), true), null);
+  // Ollama, a folded custom relay and an empty URL get none.
+  assert.equal(providerKeyTarget(provider({ preset: "ollama", base_url: "http://127.0.0.1:11434/v1" }), true), null);
+  assert.equal(providerKeyTarget(provider({ preset: "custom", base_url: "https://relay.example/v1" }), false), null);
+  assert.equal(providerKeyTarget(provider({ preset: "openai", base_url: "" })), null);
+});
+
+test("the handoff bridge calls carry the target and never a key or model", () => {
+  const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  const backend = readFileSync(new URL("../../src/utils/backend.ts", import.meta.url), "utf8");
+  assert.match(setup, /keyHandoffStart\(getLanguage\(\), provider, target\)\.then\(/);
+  assert.match(setup, /keyHandoffStop\(target\)/);
+  const targetBlock = backend.match(/export interface ProviderKeyTarget \{([\s\S]*?)\n\}/);
+  assert.ok(targetBlock, "ProviderKeyTarget interface");
+  assert.match(targetBlock[1], /preset: ProviderPreset;/);
+  assert.match(targetBlock[1], /protocol: ProviderProtocol;/);
+  assert.match(targetBlock[1], /base_url: string;/);
+  assert.doesNotMatch(targetBlock[1], /api_key|apiKey|model|vision/i);
+  assert.match(backend, /keyHandoffStart = callable<\[language: string, provider: string, target: ProviderKeyTarget\], KeyHandoffState>/);
+  assert.match(backend, /keyHandoffStop = callable<\[target\?: ProviderKeyTarget\], void>/);
+});
+
+test("a draft handoff stays on the success card; only a saved keyed provider advances", () => {
+  const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  // The phone sends the key for the draft target, then the step refreshes.
+  assert.match(setup, /onSaved=\{savedTargetKey => \{\s*setHandoffSavedKey\(savedTargetKey\);\s*void onRefresh\(\);\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(!dirty && !keyOptional\) onNext\(\);\s*\}\}/);
+  // A saved provider that requires a key keeps its automatic advance.
+  assert.match(setup, /if \(!PRESETS\[settings\.provider\.preset\]\.keyOptional\) onNext\(\)/);
+  // The success phase renders its own card and no QR code or waiting text.
+  const savedStart = setup.indexOf('if (state.phase === "saved")');
+  const unavailableStart = setup.indexOf('if (state.phase === "unavailable"');
+  assert.ok(savedStart > 0 && unavailableStart > savedStart, "saved branch");
+  const savedCard = setup.slice(savedStart, unavailableStart);
+  assert.match(savedCard, /t\("phoneSaved", \{ provider \}\)/);
+  assert.doesNotMatch(savedCard, /QrCode|phoneWaiting|state\.url/);
+  // The parent keeps the component mounted after the scan; it is not hidden by
+  // the saved-key state.
+  assert.doesNotMatch(setup, /\{keyEntryVisible && [^}]*handoffSavedKey/);
+  // PhoneHandoff itself never advances the wizard.
+  const handoffStart = setup.indexOf("function PhoneHandoff");
+  const safetyStart = setup.indexOf("function SafetyStep");
+  assert.ok(handoffStart > 0 && safetyStart > handoffStart, "PhoneHandoff block");
+  assert.doesNotMatch(setup.slice(handoffStart, safetyStart), /onNext/);
+});
+
+test("a scanned draft key lets empty-key model probes through without weakening the guard", () => {
+  const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  const settings = readFileSync(new URL("../../src/views/ProviderSettings.tsx", import.meta.url), "utf8");
+  assert.match(setup, /draftKeyReady: current => \{/);
+  assert.match(setup, /providerTargetKey\(target\) === handoffSavedKey/);
+  assert.match(settings, /draftKeyReady\?: \(draft: ProviderSettingsState\) => boolean;/);
+  assert.match(settings, /const emptyKeyNotice = \(draftKeyReady\?\.\(draft\) \?\? false\)\s*\n\s*\? null\s*\n\s*: probeKeyNotice\(draft, settings\.provider, settings\.has_api_key, info\.keyOptional\);/);
+  // Settings keeps its old behavior: it does not pass the draft option.
+  assert.match(settings, /\} = useProviderForm\(\{ t, settings, onChange, onRefresh \}\);/);
+  assert.doesNotMatch(settings, /\} = useProviderForm\(\{[^}]*draftKeyReady/);
+  // Both model probes still stop an empty key when the draft key is not ready.
+  assert.equal((settings.match(/if \(!value && emptyKeyNotice\)/g) || []).length, 2);
+});
+
+test("a dirty draft never shows the saved provider's masked key or key state", () => {
+  const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  assert.match(setup, /const savedKeyMatches = savedKeyUsable\(draft, settings\.provider, settings\.has_api_key\);/);
+  assert.match(setup, /\{savedKeyMatches && \(\s*<div[^>]*>\s*\{t\("providerKeySaved", \{ masked: settings\.api_key_masked \}\)\}\s*<\/div>\s*\)\}/);
+  assert.doesNotMatch(setup, /\{settings\.has_api_key && \(/);
+  assert.match(setup, /savedKeyMatches \? t\("keySaved"\)/);
+  assert.match(setup, /: draftKeyReady \? t\("providerKeyDraftReady"\)/);
+  assert.match(setup, /: dirty \? t\("providerKeyDraftHint"\)/);
+});
+
+test("the new handoff wording exists in all three languages", () => {
+  for (const key of ["phoneSaved", "providerKeyDraftHint", "providerKeyDraftReady"]) {
+    for (const [name, catalog] of [["en", en], ["zhCN", zhCN], ["zhTW", zhTW]]) {
+      assert.equal(typeof catalog[key], "string", `${name} ${key}`);
+      assert.ok(catalog[key].trim().length > 0, `${name} ${key}`);
+      assert.match(catalog[key], /\{provider\}/, `${name} ${key}`);
+      assert.doesNotMatch(catalog[key], /DeepSeek|deepseek/i, `${name} ${key}`);
+    }
+  }
 });

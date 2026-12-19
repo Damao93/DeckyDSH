@@ -58,8 +58,12 @@ def _env_name(provider: dict | None = None) -> str | None:
     return providers.PRESETS[provider["preset"]]["env_name"]
 
 
-def _handoff_check(key: str) -> str:
-    """Check a phone-submitted key with the provider that is current right now."""
+def _handoff_check(key: str, target: dict | None = None) -> str:
+    """Check a phone-submitted key with the hand-off target, or the saved provider."""
+    if target is not None:
+        if target["preset"] == "deepseek":
+            return api_key.check(key)
+        return api_key.check(key, target["protocol"], target["base_url"])
     provider = plugin_settings.load()["provider"]
     if not _env_name(provider):
         return "invalid"
@@ -68,8 +72,11 @@ def _handoff_check(key: str) -> str:
     return api_key.check(key, provider["protocol"], provider["base_url"])
 
 
-def _handoff_save(key: str) -> None:
-    """Save a phone-submitted key under the current provider's variable."""
+def _handoff_save(key: str, target: dict | None = None) -> None:
+    """Save a phone-submitted key under the target's (or current provider's) variable."""
+    if target is not None:
+        api_key.save(key, target["env_name"])
+        return
     env_name = _env_name()
     if not env_name:
         raise ValueError("this provider has no API key")
@@ -89,18 +96,26 @@ def _saved_key(protocol: str, base_url: str) -> str:
 
     A blank key from the settings page may reuse the saved one only when protocol and
     Base URL match the saved provider; an unsaved draft must not borrow another
-    provider's key.
+    provider's key. Right after a phone hand-off saves a draft's key, the matching
+    saved-phase target may supply it, and only for its own endpoint.
     """
     provider = plugin_settings.load()["provider"]
-    if provider["protocol"] != protocol:
+    if provider["protocol"] == protocol:
+        try:
+            if providers.normalize_base_url(base_url) == provider["base_url"]:
+                env_name = _env_name(provider)
+                return api_key.read(env_name) if env_name else ""
+        except ValueError:
+            pass
+    target = KEY_HANDOFF.saved_target()
+    if target is None or target["protocol"] != protocol:
         return ""
     try:
-        if providers.normalize_base_url(base_url) != provider["base_url"]:
+        if providers.normalize_base_url(base_url) != target["base_url"]:
             return ""
     except ValueError:
         return ""
-    env_name = _env_name(provider)
-    return api_key.read(env_name) if env_name else ""
+    return api_key.read(target["env_name"])
 
 
 def _utc_now() -> str:
@@ -255,14 +270,28 @@ class Plugin:
         return await asyncio.to_thread(models.test, protocol, base_url, key, model)
 
     # The phone hand-off for the key step: start shows a QR code, the step polls state.
-    async def key_handoff_start(self, language: str = "en") -> dict:
-        return await asyncio.to_thread(KEY_HANDOFF.start, language)
+    async def key_handoff_start(self, language: str = "en", provider: str = "", target=None) -> dict:
+        if target is None:
+            return await asyncio.to_thread(KEY_HANDOFF.start, language, provider)
+        try:
+            wanted = providers.key_target(target)
+        except ValueError:
+            await asyncio.to_thread(KEY_HANDOFF.invalidate)
+            return {"phase": "unavailable", "url": None}
+        return await asyncio.to_thread(KEY_HANDOFF.start, language, provider, wanted)
 
     async def key_handoff_state(self) -> dict:
         return KEY_HANDOFF.snapshot()
 
-    async def key_handoff_stop(self) -> None:
-        KEY_HANDOFF.stop()
+    async def key_handoff_stop(self, target=None) -> None:
+        if target is None:
+            KEY_HANDOFF.stop()
+            return
+        try:
+            wanted = providers.key_target(target)
+        except ValueError:
+            return
+        KEY_HANDOFF.stop_target(wanted)
 
     async def test_notice(self) -> str:
         return await asyncio.to_thread(test_build.pending)

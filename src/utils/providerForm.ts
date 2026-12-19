@@ -1,4 +1,4 @@
-import type { FetchStatus, ProviderModel, ProviderSettings } from "./backend";
+import type { FetchStatus, ProviderKeyTarget, ProviderModel, ProviderSettings } from "./backend";
 import type { Translations } from "./locales";
 
 type Translate = (key: keyof Translations, values?: Record<string, string>) => string;
@@ -72,10 +72,10 @@ export function probeKeyNotice(
 }
 
 /**
- * Identity of the saved provider for remounting the phone handoff. Changing
- * the preset, protocol, base URL or model must stop the old handoff and start
- * one that checks and saves against the newly saved provider.
+ * Stable identity of a phone hand-off target. Changing the preset, protocol or
+ * base URL stops the old handoff and starts one for the new endpoint; changing
+ * only the model keeps the same key.
  */
-export function providerHandoffKey(provider: ProviderSettings): string {
-  return [provider.preset, provider.protocol, provider.base_url, provider.model].join("|");
+export function providerTargetKey(target: ProviderKeyTarget): string {
+  return [target.preset, target.protocol, target.base_url].join("|");
 }

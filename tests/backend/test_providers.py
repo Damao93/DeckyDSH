@@ -170,6 +170,73 @@ class NormalizeProviderTest(unittest.TestCase):
         self.assertEqual(providers.provider_block({"model": "gpt-4o"})["model"], "gpt-4o")
 
 
+class KeyTargetTest(unittest.TestCase):
+    def test_a_target_keeps_only_the_four_normalized_fields(self):
+        target = providers.key_target({"preset": "custom", "protocol": "anthropic-messages",
+                                       "base_url": " https://Proxy.Test/v1/models/ "})
+        self.assertEqual(target, {"preset": "custom", "protocol": "anthropic-messages",
+                                  "base_url": "https://proxy.test/v1",
+                                  "env_name": "DECKYDSH_CUSTOM_API_KEY"})
+        self.assertEqual(set(target), {"preset", "protocol", "base_url", "env_name"})
+
+    def test_every_key_preset_accepts_its_protocols(self):
+        for preset in ("deepseek", "openai", "openrouter", "gemini", "siliconflow", "custom"):
+            info = providers.PRESETS[preset]
+            for protocol in info["protocols"]:
+                with self.subTest(preset=preset, protocol=protocol):
+                    target = providers.key_target({"preset": preset, "protocol": protocol,
+                                                   "base_url": info["base_url"] or "https://proxy.test/v1"})
+                    self.assertEqual(target["preset"], preset)
+                    self.assertEqual(target["protocol"], protocol)
+                    self.assertEqual(target["env_name"], info["env_name"])
+
+    def test_deepseek_accepts_the_official_base_url_with_a_trailing_slash(self):
+        target = providers.key_target({"preset": "deepseek", "protocol": "openai-completions",
+                                       "base_url": "https://API.DeepSeek.com/"})
+        self.assertEqual(target["base_url"], "https://api.deepseek.com")
+        self.assertEqual(target["env_name"], "DEEPSEEK_API_KEY")
+
+    def test_a_localhost_base_url_is_filled_in(self):
+        target = providers.key_target({"preset": "custom", "protocol": "openai-completions",
+                                       "base_url": "localhost:11434/v1"})
+        self.assertEqual(target["base_url"], "http://localhost:11434/v1")
+
+    def test_invalid_targets_raise_instead_of_being_corrected(self):
+        valid = {"preset": "custom", "protocol": "openai-completions",
+                 "base_url": "https://proxy.test/v1"}
+        cases = (
+            ("not a dict", "custom"),
+            ("none", None),
+            ("list", [valid]),
+            ("missing field", {"preset": "custom", "protocol": "openai-completions"}),
+            ("extra model field", {**valid, "model": "some-model"}),
+            ("env name is derived, not accepted", {**valid, "env_name": "DECKYDSH_CUSTOM_API_KEY"}),
+            ("unknown preset", {**valid, "preset": "nope"}),
+            ("preset is not a string", {**valid, "preset": 1}),
+            ("ollama needs no key", {**valid, "preset": "ollama"}),
+            ("protocol not offered by the preset",
+             {**valid, "preset": "openai", "protocol": "anthropic-messages",
+              "base_url": "https://api.openai.com/v1"}),
+            ("protocol is not a string", {**valid, "protocol": None}),
+            ("unknown protocol", {**valid, "protocol": "bogus"}),
+            ("blank base url", {**valid, "base_url": "   "}),
+            ("base url is not a string", {**valid, "base_url": 123}),
+            ("deepseek on another host",
+             {"preset": "deepseek", "protocol": "openai-completions", "base_url": "https://proxy.test/v1"}),
+            ("deepseek with another protocol",
+             {"preset": "deepseek", "protocol": "openai-responses", "base_url": "https://api.deepseek.com"}),
+            ("url with a query", {**valid, "base_url": "https://proxy.test/v1?x=1"}),
+            ("url with credentials", {**valid, "base_url": "https://user:pass@proxy.test/v1"}),
+            ("url with an internal control character", {**valid, "base_url": "https://proxy.test/v1\x00"}),
+            ("url too long", {**valid, "base_url": "https://proxy.test/" + "a" * 2048}),
+            ("url with another scheme", {**valid, "base_url": "ftp://proxy.test/v1"}),
+        )
+        for name, value in cases:
+            with self.subTest(case=name):
+                with self.assertRaises(ValueError):
+                    providers.key_target(value)
+
+
 class AcpPatchTest(unittest.TestCase):
     def test_deepseek_keeps_the_official_route_and_writes_no_llm_pi_ai(self):
         patch = providers.acp_patch(settings_with("deepseek"))
