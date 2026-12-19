@@ -5,6 +5,7 @@ import logging
 import os
 import signal
 import sys
+from datetime import datetime, timezone
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "py_modules"))
 
@@ -15,7 +16,9 @@ import chat  # noqa: E402
 import decky  # noqa: E402
 import installer  # noqa: E402
 import key_handoff  # noqa: E402
+import models  # noqa: E402
 import plugin_log  # noqa: E402
+import providers  # noqa: E402
 import runtime  # noqa: E402
 import test_build  # noqa: E402
 import plugin_settings  # noqa: E402
@@ -43,10 +46,88 @@ CHAT = chat.ChatService(on_reply=_announce_reply)
 VOICE_INSTALLER = voice.VoiceInstaller()
 RECORDER = voice.Recorder()
 LOG = plugin_log.PluginLog(decky.DECKY_PLUGIN_LOG_DIR, "DeckyDSH")
-KEY_HANDOFF = key_handoff.KeyHandoff(on_saved=CHAT.restart)
 # Recording follows the setting; the flag saves reading settings.json on every event.
 _RECORDING = [plugin_settings.load()["record_activity"]]
 ACTIVITY = activity.ActivityLog(enabled=lambda: _RECORDING[0])
+
+
+def _env_name(provider: dict | None = None) -> str | None:
+    """The .env variable of the current (or given) provider; None for Ollama."""
+    if provider is None:
+        provider = plugin_settings.load()["provider"]
+    return providers.PRESETS[provider["preset"]]["env_name"]
+
+
+def _handoff_check(key: str) -> str:
+    """Check a phone-submitted key with the provider that is current right now."""
+    provider = plugin_settings.load()["provider"]
+    if not _env_name(provider):
+        return "invalid"
+    if provider["preset"] == "deepseek":
+        return api_key.check(key)
+    return api_key.check(key, provider["protocol"], provider["base_url"])
+
+
+def _handoff_save(key: str) -> None:
+    """Save a phone-submitted key under the current provider's variable."""
+    env_name = _env_name()
+    if not env_name:
+        raise ValueError("this provider has no API key")
+    api_key.save(key, env_name)
+
+
+KEY_HANDOFF = key_handoff.KeyHandoff(
+    check=_handoff_check,
+    save=_handoff_save,
+    available=lambda: _env_name() is not None,
+    on_saved=CHAT.restart,
+)
+
+
+def _saved_key(protocol: str, base_url: str) -> str:
+    """The stored key for a model-list request, but only for the saved endpoint.
+
+    A blank key from the settings page may reuse the saved one only when protocol and
+    Base URL match the saved provider; an unsaved draft must not borrow another
+    provider's key.
+    """
+    provider = plugin_settings.load()["provider"]
+    if provider["protocol"] != protocol:
+        return ""
+    try:
+        if providers.normalize_base_url(base_url) != provider["base_url"]:
+            return ""
+    except ValueError:
+        return ""
+    env_name = _env_name(provider)
+    return api_key.read(env_name) if env_name else ""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _cache_models(protocol: str, base_url: str, entries: list) -> None:
+    """Remember a fetched list only for the provider that is actually saved.
+
+    The settings page fetches before it saves a draft, so caching an unsaved endpoint
+    would overwrite the current provider's list. The draft saves its own copy later.
+    """
+    provider = plugin_settings.load()["provider"]
+    if provider["protocol"] != protocol:
+        return
+    try:
+        if providers.normalize_base_url(base_url) != provider["base_url"]:
+            return
+    except ValueError:
+        return
+    updated = dict(provider, models=entries, models_fetched_at=_utc_now())
+    try:
+        plugin_settings.save({"provider": updated})
+    except (OSError, ValueError) as error:
+        decky.logger.warning("could not cache the fetched model list: %s", error)
+        return
+    CHAT.restart()
 
 
 async def _chat_call(function, *args) -> dict:
@@ -111,7 +192,8 @@ class Plugin:
 
     async def get_status(self) -> dict:
         status = runtime.status()
-        status["has_api_key"] = api_key.has_key()
+        env_name = _env_name()
+        status["has_api_key"] = bool(env_name and api_key.has(env_name))
         # Voice is the only input, so setup is not finished until speech recognition is in.
         speech = voice.status()
         status["voice_supported"] = speech["supported"]
@@ -130,15 +212,47 @@ class Plugin:
         return INSTALLER.snapshot()
 
     async def check_api_key(self, key: str) -> str:
-        return await asyncio.to_thread(api_key.check, key)
+        provider = plugin_settings.load()["provider"]
+        if provider["preset"] == "deepseek":
+            return await asyncio.to_thread(api_key.check, key)
+        return await asyncio.to_thread(api_key.check, key, provider["protocol"], provider["base_url"])
 
     async def save_api_key(self, key: str) -> bool:
+        env_name = _env_name()
+        if not env_name:
+            return False
         try:
-            api_key.save(key)
+            api_key.save(key, env_name)
         except ValueError:
             return False
         CHAT.restart()
         return True
+
+    async def clear_api_key(self) -> bool:
+        env_name = _env_name()
+        if not env_name:
+            return False
+        removed = await asyncio.to_thread(api_key.remove, env_name)
+        if removed:
+            CHAT.restart()
+        return removed
+
+    async def fetch_models(self, protocol: str, base_url: str, key: str = "") -> dict:
+        """Ask the provider for its models. A blank key may reuse the saved key of the
+        saved endpoint only; the result never contains the key."""
+        key = key if isinstance(key, str) else ""
+        if not key:
+            key = await asyncio.to_thread(_saved_key, protocol, base_url)
+        result = await asyncio.to_thread(models.fetch, protocol, base_url, key)
+        if result["status"] == "ok":
+            await asyncio.to_thread(_cache_models, protocol, base_url, result["models"])
+        return result
+
+    async def test_connection(self, protocol: str, base_url: str, key: str = "", model: str = "") -> dict:
+        key = key if isinstance(key, str) else ""
+        if not key:
+            key = await asyncio.to_thread(_saved_key, protocol, base_url)
+        return await asyncio.to_thread(models.test, protocol, base_url, key, model)
 
     # The phone hand-off for the key step: start shows a QR code, the step polls state.
     async def key_handoff_start(self, language: str = "en") -> dict:
@@ -157,7 +271,12 @@ class Plugin:
         await asyncio.to_thread(test_build.acknowledge)
 
     async def get_settings(self) -> dict:
-        return plugin_settings.load()
+        values = plugin_settings.load()
+        env_name = _env_name(values["provider"])
+        key = api_key.read(env_name) if env_name else ""
+        values["has_api_key"] = bool(key)
+        values["api_key_masked"] = api_key.mask(key) if key else ""
+        return values
 
     async def save_settings(self, changes: dict) -> dict:
         values = plugin_settings.save(changes)

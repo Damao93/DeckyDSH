@@ -257,8 +257,13 @@ class ChatTest(unittest.TestCase):
 
     def test_new_chats_use_the_model_chosen_in_settings_flash_by_default(self):
         self.assertIn("    model: deepseek-flash\n", chat.profile_patch(dict(plugin_settings.DEFAULTS)))
-        self.assertIn("    model: deepseek-v4-pro\n", chat.profile_patch(dict(plugin_settings.DEFAULTS, model="deepseek-v4-pro")))
-        self.assertIn("    model: deepseek-flash\n", chat.profile_patch(dict(plugin_settings.DEFAULTS, model="gpt")))
+        chosen = dict(plugin_settings.DEFAULTS,
+                      provider=dict(plugin_settings.DEFAULTS["provider"], model="deepseek-v4-pro"))
+        self.assertIn("    model: deepseek-v4-pro\n", chat.profile_patch(chosen))
+        # The old whitelist is gone: any well-formed model id may be saved and used.
+        arbitrary = dict(plugin_settings.DEFAULTS,
+                         provider=dict(plugin_settings.DEFAULTS["provider"], model="gpt-4o"))
+        self.assertIn("    model: gpt-4o\n", chat.profile_patch(arbitrary))
         with self.assertRaises(ValueError):
             plugin_settings.save({"model": "gpt"})
 
@@ -274,6 +279,32 @@ class ChatTest(unittest.TestCase):
         self.assertIn("`steam`", instructions)
         self.assertIn(plugin_settings.load()["workspace"], instructions)
         self.assertNotIn("{device}", instructions)
+
+    def test_turning_vision_off_keeps_the_screenshot_folder_from_dsh(self):
+        provider = dict(plugin_settings.load()["provider"], vision_enabled=False)
+        plugin_settings.save({"provider": provider})
+        self.start_chat()
+        dsh = FakeDsh.instances[-1]
+        self.assertNotIn("DSH_SCREENSHOT_DIR", dsh.env)
+        self.assertEqual(dsh.env["DSH_BUNDLED_SKILL_DIR"], str(agent_context.ACTIVE_SKILLS_DIR))
+
+    def test_only_the_current_providers_key_reaches_dsh(self):
+        api_key.save("sk-deep", "DEEPSEEK_API_KEY")
+        api_key.save("sk-openai", "OPENAI_API_KEY")
+        plugin_settings.save({"provider": {"preset": "openai", "model": "gpt-4o"}})
+        self.start_chat()
+        dsh = FakeDsh.instances[-1]
+        self.assertEqual(dsh.env["OPENAI_API_KEY"], "sk-openai")
+        self.assertNotIn("DEEPSEEK_API_KEY", dsh.env)
+
+    def test_ollama_gets_no_api_key_variable_at_all(self):
+        api_key.save("sk-deep", "DEEPSEEK_API_KEY")
+        plugin_settings.save({"provider": {"preset": "ollama", "model": "llama3"}})
+        self.start_chat()
+        env = FakeDsh.instances[-1].env
+        for name in ("DEEPSEEK_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY",
+                     "SILICONFLOW_API_KEY", "DECKYDSH_CUSTOM_API_KEY"):
+            self.assertNotIn(name, env)
 
     def test_skills_turned_off_in_settings_are_not_given_to_dsh(self):
         plugin_settings.save({"disabled_skills": ["steam", "game-tweaks"]})

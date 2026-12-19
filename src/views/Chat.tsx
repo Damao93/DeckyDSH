@@ -315,7 +315,8 @@ export default function Chat() {
   const tools = useMemo(() => new Map((items ?? []).filter((item): item is Tool => item.kind === "tool").map(tool => [tool.id, tool])), [items]);
   const used = contextUsed(snapshot?.usage);
   const model = shortModel(snapshot?.model ?? meta?.model ?? "");
-  const modelLine = [used, model].filter(Boolean).join(" · ");
+  const visionEnabled = settings?.provider.vision_enabled ?? true;
+  const modelLine = [used, model, visionEnabled ? "" : t("chatVisionUnsupported")].filter(Boolean).join(" · ");
 
   return <Focusable ref={root} onSecondaryButton={xAction} onSecondaryActionDescription={xLabel}
     onOptionsButton={yAction} onOptionsActionDescription={yLabel}

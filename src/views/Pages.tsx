@@ -1,17 +1,20 @@
 import { Focusable, ModalRoot, Navigation, showModal, SidebarNavigation, Toggle } from "@decky/ui";
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AUTHOR_AVATAR } from "../data/avatar";
-import { getSettings, getStatus, Model, Permission, RuntimeStatus, saveSettings, Settings } from "../utils/backend";
+import {
+  getSettings, getStatus, Permission, RuntimeStatus, saveSettings, Settings, SettingsChanges, SettingsView,
+} from "../utils/backend";
 import { getLanguage, PLUGIN_NAME, useT } from "../utils/i18n";
 import { readmeUrl } from "../utils/readme";
 import { openSetupFromStart, SETUP_ROUTE } from "../utils/routes";
 import { colors, FOCUS_CSS, FOOTER, mono, PAGE_CSS, STATUS_BAR } from "../utils/theme";
 import {
-  BanIcon, BellIcon, BilibiliIcon, ChevronRightIcon, ChipIcon, ClockIcon, FolderIcon, GithubIcon, HandIcon, InfoIcon,
+  BanIcon, BellIcon, BilibiliIcon, ChevronRightIcon, ClockIcon, FolderIcon, GithubIcon, HandIcon, InfoIcon,
   PluginMark, PuzzleIcon, RestartIcon, ShieldIcon, SlidersIcon, WaveIcon,
 } from "./icons";
 import { CREAMDECK_LOGO, GCM_LOGO } from "../data/recommended";
 import LogPanel from "./LogPanel";
+import { ProviderSettings } from "./ProviderSettings";
 import QrCode from "./QrCode";
 import SkillsPage from "./SkillsPage";
 import { Button, IconButton, Row, RowGroup, SectionTitle } from "./shell";
@@ -33,7 +36,7 @@ function openExternal(url: string) {
 /** The one full-screen page besides setup: every setting the plugin has. */
 export function SettingsPage() {
   const t = useT();
-  const [settings, setSettings] = useState<Settings | null>(null);
+  const [settings, setSettings] = useState<SettingsView | null>(null);
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
 
   useEffect(() => {
@@ -61,7 +64,27 @@ export function SettingsPage() {
     marked.current.clear();
   }, []);
 
-  const change = async (changes: Partial<Settings>) => setSettings(await saveSettings(changes));
+  const refresh = async () => {
+    const next = await getSettings();
+    setSettings(next);
+  };
+
+  // Saving the provider block restarts the chat runtime and can add or remove
+  // the key of the newly selected provider, so re-read the view (which carries
+  // has_api_key / api_key_masked) instead of merging the plain Settings answer.
+  const change = async (changes: SettingsChanges) => {
+    const saved = await saveSettings(changes);
+    if (changes.provider) {
+      try {
+        await refresh();
+      } catch {
+        setSettings(prev => (prev ? { ...prev, ...saved } : prev));
+      }
+    } else {
+      setSettings(prev => (prev ? { ...prev, ...saved } : prev));
+    }
+    return saved;
+  };
 
   const title = <div ref={titleRef} style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
     <span style={{ fontSize: 12, fontWeight: 400, color: colors.muted, letterSpacing: .5 }}>{PLUGIN_NAME}</span>
@@ -72,14 +95,19 @@ export function SettingsPage() {
     <style>{FOCUS_CSS + PAGE_CSS}</style>
     <SidebarNavigation title={title as unknown as string} showTitle pages={[
       { identifier: "general", title: t("settingsGeneral"), hideTitle: true, icon: <SlidersIcon />,
-        content: settings ? <General t={t} settings={settings} onChange={change} /> : null },
+        content: settings ? <General t={t} settings={settings} onChange={change} onRefresh={refresh} /> : null },
       { identifier: "skills", title: t("settingsSkills"), hideTitle: true, icon: <PuzzleIcon />, content: <SkillsPage t={t} /> },
       { identifier: "about", title: t("settingsAbout"), hideTitle: true, icon: <InfoIcon />, content: <About t={t} status={status} /> },
     ]} />
   </div>;
 }
 
-function General({ t, settings, onChange }: { t: T; settings: Settings; onChange: (changes: Partial<Settings>) => void }) {
+function General({ t, settings, onChange, onRefresh }: {
+  t: T;
+  settings: SettingsView;
+  onChange: (changes: SettingsChanges) => Promise<Settings | void>;
+  onRefresh: () => Promise<void>;
+}) {
   const choose = (preset: Permission) => {
     // Skipping every approval needs the same acknowledgement as in setup.
     if (preset === "danger-full-access" && !settings.risk_accepted) { Navigation.Navigate(SETUP_ROUTE); return; }
@@ -106,15 +134,7 @@ function General({ t, settings, onChange }: { t: T; settings: Settings; onChange
       </Row>
     </RowGroup>
 
-    <SectionTitle>{t("sectionModel")}</SectionTitle>
-    <RowGroup>
-      <Row icon={<ChipIcon />} title={t("settingModel")} description={t("settingModelDesc")}>
-        {(["deepseek-flash", "deepseek-v4-pro"] as Model[]).map(model =>
-          <Button key={model} selected={settings.model === model} onClick={() => onChange({ model })}>
-            {t(model === "deepseek-flash" ? "modelFlash" : "modelPro")}
-          </Button>)}
-      </Row>
-    </RowGroup>
+    <ProviderSettings t={t} settings={settings} onChange={onChange} onRefresh={onRefresh} />
 
     <SectionTitle>{t("sectionData")}</SectionTitle>
     <RowGroup>

@@ -103,10 +103,36 @@ class KeyHandoffTest(unittest.TestCase):
         handoff = key_handoff.KeyHandoff(address=lambda: None)
         self.assertEqual(handoff.start("en"), {"phase": "unavailable", "url": None})
 
+    def test_a_provider_without_a_key_cannot_start_the_handoff(self):
+        checked, saved = [], []
+        handoff = key_handoff.KeyHandoff(
+            check=lambda key: checked.append(key) or "ok",
+            save=saved.append,
+            available=lambda: False,
+            address=lambda: "127.0.0.1",
+            ports=range(18765, 18785),
+        )
+        self.assertEqual(handoff.start("en"), {"phase": "unavailable", "url": None})
+        self.assertEqual(checked, [])
+        self.assertEqual(saved, [])
+
     def test_pages_cover_every_language(self):
         for language in ("en", "zh-CN", "zh-TW"):
             self.assertIn(f'lang="{language}"', key_handoff.render_page(language))
         self.assertIn('lang="en"', key_handoff.render_page("fr"))
+
+    def test_every_language_page_names_the_provider_neutrally(self):
+        for language, provider_word, send_button in (
+            ("en", "provider", "Send to handheld"),
+            ("zh-CN", "服务商", "发送到掌机"),
+            ("zh-TW", "服務商", "傳送到掌機"),
+        ):
+            with self.subTest(language=language):
+                page = key_handoff.render_page(language)
+                self.assertIn(provider_word, page)
+                self.assertIn(send_button, page)
+                self.assertNotIn("DeepSeek", page)
+                self.assertNotIn("deepseek.com", page)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ import api_key
 import installer
 import paths
 import plugin_settings
+import providers
 import runtime
 
 START_TIMEOUT = 60
@@ -30,11 +31,7 @@ TITLE_LIMIT = 40
 CHATS_DIR = paths.DATA_DIR / "chats"
 PATCH_FILE = paths.DATA_DIR / "acp.patch.yml"
 # The permission presets dsh ships, restated because a patch replaces the whole row.
-PRESETS = {
-    "read-only": ("read-only", "ask"),
-    "workspace-write": ("workspace-write", "ask"),
-    "danger-full-access": ("danger-full-access", "never"),
-}
+PRESETS = providers.PERMISSION_PRESETS
 
 
 class ChatError(Exception):
@@ -47,19 +44,12 @@ class ChatError(Exception):
 
 def profile_patch(values: dict) -> str:
     """The overlay every dsh the plugin starts runs with: the handheld persona, the user's
-    approval default, and dsh's session-log upload to DeepSeek switched off; the plugin
-    never sends it."""
-    lines = ["- id: permission", "  config:", "    presets:"]
-    for name, (sandbox, approval) in PRESETS.items():
-        lines.append(f"      {name}: {{sandbox: {sandbox}, approval: {approval}}}")
-    lines.append(f"    defaultPreset: {values['default_permission']}")
-    lines += ["- id: session-log-deepseek", "  disabled: true"]
-    # A JSON string is a valid YAML scalar, so the persona needs no YAML quoting rules.
-    lines += ["- id: system-prompt", "  config:", f"    personaPrefix: {json.dumps(agent_context.PERSONA)}"]
-    # The model new chats start with, from Settings (V4.1-Flash, which reads images, by default).
-    model = values.get("model") if values.get("model") in plugin_settings.MODELS else plugin_settings.MODELS[0]
-    lines += ["- id: acp", "  config:", "    provider: deepseek-official", f"    model: {model}"]
-    return "\n".join(lines) + "\n"
+    approval default, the selected provider/model, and dsh's session-log upload to
+    DeepSeek switched off; the plugin never sends it."""
+    try:
+        return providers.acp_patch(values)
+    except ValueError as error:
+        raise ChatError("start_failed", str(error)) from error
 
 
 def model_name(config_options) -> str:
@@ -214,9 +204,19 @@ class ChatService:
             decky.logger.warning("could not write dsh instructions: %s", error)
         env = installer.dsh_environment()
         env.update(agent_context.environment(values["workspace"]))
-        stored = api_key.read()
-        if stored:
-            env[api_key.ENV_NAME] = stored
+        provider = providers.provider_block(values)
+        if not provider["vision_enabled"]:
+            # The player turned screenshots off: the shipped skills find no screenshot
+            # folder, so no image is attached to a chat turn.
+            env.pop("DSH_SCREENSHOT_DIR", None)
+        # Only the current provider's key reaches the child process; keys of other
+        # providers stay in .env and are never handed to dsh.
+        info = providers.PRESETS[provider["preset"]]
+        env_name = info["env_name"]
+        if env_name:
+            stored = api_key.read(env_name)
+            if stored:
+                env[env_name] = stored
         argv = [str(runtime.executable(manifest["dsh"], key)), "--profile", "acp", "--patch", str(PATCH_FILE)]
         process = self._spawn(argv, env, str(paths.USER_HOME), self._on_notification, self._on_request, self._on_exit)
         try:

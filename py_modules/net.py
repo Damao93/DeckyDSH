@@ -9,6 +9,7 @@ import functools
 import os
 import ssl
 import urllib.request
+from urllib.parse import urlsplit
 
 # Arch/SteamOS, Debian/Ubuntu, Fedora/Bazzite, openSUSE.
 CA_BUNDLES = (
@@ -28,5 +29,43 @@ def ssl_context() -> ssl.SSLContext:
     return context
 
 
+_SENSITIVE_HEADERS = frozenset({"authorization", "x-api-key", "x-goog-api-key"})
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https") or not parts.hostname:
+        return None
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    return scheme, parts.hostname.lower(), port if port is not None else (443 if scheme == "https" else 80)
+
+
+def _same_origin(first: str, second: str) -> bool:
+    origin = _origin(first)
+    return origin is not None and origin == _origin(second)
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects, but never forward API credentials to another origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None or _same_origin(req.full_url, redirected.full_url):
+            return redirected
+        for header_map in (redirected.headers, redirected.unredirected_hdrs):
+            for name in list(header_map):
+                if name.lower() in _SENSITIVE_HEADERS:
+                    del header_map[name]
+        return redirected
+
+
 def open_url(request: urllib.request.Request, timeout: float):
-    return urllib.request.urlopen(request, timeout=timeout, context=ssl_context())
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=ssl_context()),
+        _SafeRedirectHandler(),
+    )
+    return opener.open(request, timeout=timeout)

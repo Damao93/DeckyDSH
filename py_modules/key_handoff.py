@@ -2,8 +2,8 @@
 
 While the key step is open, a small HTTP server on the local network serves one page.
 The QR code on screen holds its address and a one-time token; the phone sends the key
-back here, where it is checked with DeepSeek and saved. The server stops once a key is
-saved, after TTL seconds, after too many wrong tokens, or when the step closes.
+back here, where it is checked with the chosen provider and saved. The server stops once
+a key is saved, after TTL seconds, after too many wrong tokens, or when the step closes.
 The key and the token are never logged.
 """
 from __future__ import annotations
@@ -41,9 +41,10 @@ def lan_address() -> str | None:
 
 class KeyHandoff:
     def __init__(self, check=api_key.check, save=api_key.save, on_saved=None, address=lan_address,
-                 ports=PORTS, ttl=TTL):
+                 ports=PORTS, ttl=TTL, available=None):
         self._check, self._save, self._on_saved = check, save, on_saved
         self._address, self._ports, self._ttl = address, ports, ttl
+        self._available = available or (lambda: True)
         self._lock = threading.Lock()
         self._server: _Server | None = None
         self._timer: threading.Timer | None = None
@@ -57,6 +58,9 @@ class KeyHandoff:
         with self._lock:
             self._language = language if language in PAGES else "en"
             if self._server:
+                return self._snapshot()
+            if not self._available():
+                self._phase, self._url = "unavailable", None
                 return self._snapshot()
             address = self._address()
             server = self._bind() if address else None
@@ -202,33 +206,33 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 PAGES = {
     "en": {
         "lang": "en", "title": "DeckyDSH API key",
-        "lead": "Paste your DeepSeek API key. It goes straight to your handheld on this network.",
-        "label": "API key", "save": "Send to handheld", "checking": "Checking with DeepSeek…",
+        "lead": "Paste your API key. It goes straight to your handheld on this network.",
+        "label": "API key", "save": "Send to handheld", "checking": "Checking with your provider…",
         "ok": "Saved. You can close this page; your handheld moves on by itself.",
-        "invalid": "DeepSeek refused this key. Check it and try again.",
-        "network": "Your handheld couldn't reach DeepSeek. Check its connection and try again.",
+        "invalid": "The provider refused this key. Check it and try again.",
+        "network": "Your handheld couldn't reach the provider. Check its connection and try again.",
         "expired": "This link has expired. Open the key step on your handheld again for a new QR code.",
-        "where": "Create a key at platform.deepseek.com → API keys.",
+        "where": "Create a key in your provider's console, then paste it here.",
     },
     "zh-CN": {
         "lang": "zh-CN", "title": "DeckyDSH API Key",
-        "lead": "粘贴你的 DeepSeek API Key，它会通过当前网络直接发到掌机上。",
-        "label": "API Key", "save": "发送到掌机", "checking": "正在向 DeepSeek 校验…",
+        "lead": "粘贴你的 API Key，它会通过当前网络直接发到掌机上。",
+        "label": "API Key", "save": "发送到掌机", "checking": "正在向服务商校验…",
         "ok": "已保存。可以关掉这个页面，掌机会自动进入下一步。",
-        "invalid": "DeepSeek 不认这个 Key，请检查后重试。",
-        "network": "掌机连不上 DeepSeek，请检查掌机网络后重试。",
+        "invalid": "服务商不认这个 Key，请检查后重试。",
+        "network": "掌机连不上服务商，请检查掌机网络后重试。",
         "expired": "链接已失效。请在掌机上重新打开填 Key 这一步，扫新的二维码。",
-        "where": "在 platform.deepseek.com → API keys 创建。",
+        "where": "在服务商控制台创建 Key 后粘贴到这里。",
     },
     "zh-TW": {
         "lang": "zh-TW", "title": "DeckyDSH API Key",
-        "lead": "貼上你的 DeepSeek API Key，它會透過目前網路直接傳到掌機上。",
-        "label": "API Key", "save": "傳送到掌機", "checking": "正在向 DeepSeek 驗證…",
+        "lead": "貼上你的 API Key，它會透過目前網路直接傳到掌機上。",
+        "label": "API Key", "save": "傳送到掌機", "checking": "正在向服務商驗證…",
         "ok": "已儲存。可以關掉這個頁面，掌機會自動進入下一步。",
-        "invalid": "DeepSeek 不接受這個 Key，請檢查後重試。",
-        "network": "掌機連不上 DeepSeek，請檢查掌機網路後重試。",
+        "invalid": "服務商不接受這個 Key，請檢查後重試。",
+        "network": "掌機連不上服務商，請檢查掌機網路後重試。",
         "expired": "連結已失效。請在掌機上重新開啟填 Key 這一步，掃新的 QR 碼。",
-        "where": "在 platform.deepseek.com → API keys 建立。",
+        "where": "在服務商控制台建立 Key 後貼到這裡。",
     },
 }
 
@@ -251,7 +255,7 @@ small{{display:block;margin-top:24px;color:#67707b}}
 </style></head><body><main>
 <h1>{title}</h1><p>{lead}</p>
 <form id="f"><label for="k">{label}</label>
-<input id="k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-…" required>
+<input id="k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="API key" required>
 <button id="b">{save}</button></form>
 <div id="msg"></div><small>{where}</small>
 <script>

@@ -31,8 +31,27 @@ export interface InstallState {
 export type KeyCheck = "ok" | "invalid" | "network";
 export type Permission = "workspace-write" | "danger-full-access";
 
-/** Mirrors settings.DEFAULTS. */
+/** The service presets in py_modules/providers.py PRESETS. */
+export type ProviderPreset = "deepseek" | "openai" | "openrouter" | "gemini" | "siliconflow" | "ollama" | "custom";
+/** The four protocol strings pi-ai accepts. DeepSeek's official route ignores it. */
+export type ProviderProtocol = "openai-completions" | "openai-responses" | "anthropic-messages" | "google-generative-ai";
+/** One entry of the cached model list. `name` is for display only. */
+export interface ProviderModel { id: string; name?: string }
+/** Mirrors the `provider` block of settings.json v2. The API key is never part of it. */
+export interface ProviderSettings {
+  preset: ProviderPreset;
+  protocol: ProviderProtocol;
+  base_url: string;
+  model: string;
+  models: ProviderModel[];
+  /** ISO-8601 UTC time of the last successful model fetch, or null. */
+  models_fetched_at: string | null;
+  vision_enabled: boolean;
+}
+
+/** Mirrors settings.DEFAULTS (schema version 2). */
 export interface Settings {
+  schema_version: number;
   default_permission: Permission;
   workspace: string;
   risk_accepted: boolean;
@@ -42,13 +61,20 @@ export interface Settings {
   record_activity: boolean;
   /** Shipped skills the player turned off in Settings > Skills. */
   disabled_skills: string[];
-  /** The DeepSeek model new chats start with. */
-  model: Model;
+  /** The service, protocol, base URL and model new chats start with. */
+  provider: ProviderSettings;
   /** Show a toast when a reply is done while the panel is closed. */
   notify_on_reply: boolean;
 }
 
-export type Model = "deepseek-flash" | "deepseek-v4-pro";
+/** What save_settings accepts. `provider` is always sent whole. */
+export type SettingsChanges = Partial<Omit<Settings, "provider">> & { provider?: ProviderSettings };
+
+/** get_settings: settings v2 plus the key facts the page may see (never the key itself). */
+export interface SettingsView extends Settings {
+  has_api_key: boolean;
+  api_key_masked: string;
+}
 
 /** Mirrors agent_context.list_skills(): a shipped skill or one added on the device. */
 export interface SkillInfo {
@@ -68,6 +94,8 @@ export const cancelInstall = callable<[], void>("cancel_install");
 export const getInstallState = callable<[], InstallState>("get_install_state");
 export const checkApiKey = callable<[key: string], KeyCheck>("check_api_key");
 export const saveApiKey = callable<[key: string], boolean>("save_api_key");
+/** Deletes the current provider's key line and restarts the chat runtime. */
+export const clearApiKey = callable<[], boolean>("clear_api_key");
 
 /** The phone hand-off: a page on the local network that takes the key from a phone. */
 export interface KeyHandoffState {
@@ -77,11 +105,31 @@ export interface KeyHandoffState {
 export const keyHandoffStart = callable<[language: string], KeyHandoffState>("key_handoff_start");
 export const keyHandoffState = callable<[], KeyHandoffState>("key_handoff_state");
 export const keyHandoffStop = callable<[], void>("key_handoff_stop");
-export const getSettings = callable<[], Settings>("get_settings");
+export const getSettings = callable<[], SettingsView>("get_settings");
 /** The installed test build whose notice is still to be shown, or "" (also for a release). */
 export const testNotice = callable<[], string>("test_notice");
 export const acknowledgeTestNotice = callable<[], void>("acknowledge_test_notice");
-export const saveSettings = callable<[changes: Partial<Settings>], Settings>("save_settings");
+export const saveSettings = callable<[changes: SettingsChanges], Settings>("save_settings");
+
+/** How a model list fetch or a connection test ended. */
+export type FetchStatus = "ok" | "invalid" | "unsupported" | "network" | "empty";
+export interface FetchModelsResult {
+  status: FetchStatus;
+  /** The fetched list; empty unless status is "ok". */
+  models: ProviderModel[];
+  /** A message safe to show; never contains the key. */
+  message: string;
+}
+/** An empty `key` means the key already saved for the current provider. */
+export const fetchModels = callable<[protocol: ProviderProtocol, base_url: string, key?: string], FetchModelsResult>("fetch_models");
+export interface TestConnectionResult {
+  status: FetchStatus;
+  /** A message safe to show; never contains the key. */
+  message: string;
+  model_count?: number;
+}
+/** An empty `key` means the key already saved for the current provider. */
+export const testConnection = callable<[protocol: ProviderProtocol, base_url: string, key?: string, model?: string], TestConnectionResult>("test_connection");
 
 /** Chat RPCs answer `{ok, value}` or a refusal the frontend translates. */
 export type ChatResult<T> = { ok: true; value: T } | { ok: false; error: string; detail: string };

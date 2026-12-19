@@ -1,0 +1,256 @@
+# DeckyDSH 安装、配置与回滚
+
+本文面向安装多服务商版的 Steam Deck 用户，覆盖安装前备份、Decky 安装、首次配置、旧配置迁移和回滚。安装包由本地开发机构建；本文档不要求、也不包含对 Steam Deck 的远程操作。
+
+> **发布信息（1.1.0 最终发布包）**
+> - 版本：`1.1.0`（以 `C:\Users\Administrator\projects\DeckyDSH\package.json` 的 `version` 为准，ZIP 内 `DeckyDSH/package.json` 同值）
+> - 产物：`C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.0.zip`
+> - SHA-256：`70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b`
+> - 大小 / 文件数：214822 字节 / 43 个文件（ZIP 条目 62）
+> - 构建输入：`992536d891554b72c160ee008d29c0f4ff572ccb`（基线 `Release v1.0.3`）+ 未提交工作区改动；发布提交由 `DeckyDSH主理人` 统一执行
+> - 发布日期：2026-12-19
+> - 校验：`python scripts\verify_release.py --zip out\DeckyDSH.1.1.0.zip --version 1.1.0` exit 0；`python -m zipfile -t out\DeckyDSH.1.1.0.zip` exit 0（`Done testing`）；`Get-FileHash` 输出同哈希
+>
+> 本记录对应 1.1.0 发布包。若主理人提交后源码或换行发生变化，必须重新打包并更新本页 SHA-256。
+
+## 1. 发布包与完整性
+
+发布包是标准 Decky 插件 ZIP，顶层目录必须只有一个 `DeckyDSH/`，并且包含：
+
+| 路径 | 用途 |
+|---|---|
+| `DeckyDSH/plugin.json` | Decky 插件清单（发布包已移除 `debug` flag） |
+| `DeckyDSH/main.py` | Decky 插件后端入口 |
+| `DeckyDSH/package.json` | 插件版本与脚本信息；Decky 显示版本取自这里的 `version` |
+| `DeckyDSH/dist/index.js` | 已构建的前端面板 |
+| `DeckyDSH/py_modules/` | Python 后端模块 |
+| `DeckyDSH/skills/` | 内置技能 |
+| `DeckyDSH/runtime/` | 运行时清单（`manifest.json`、`voice.json`） |
+| `DeckyDSH/agent/` | dsh 的指令模板 |
+| `DeckyDSH/dsh/LICENSE` | dsh 子模块的许可证与署名 |
+
+`plugin.json` 不写 `version` 字段；Decky Loader 会读取同目录 `package.json` 的 `version`，并把它作为 `DECKY_PLUGIN_VERSION` 传给插件。因此发布版本以 `package.json.version` 为准，ZIP 文件名也使用同一个版本号。
+
+`dsh` 运行时和语音模型不打进 ZIP：首次使用时会按 `runtime/manifest.json` / `runtime/voice.json` 的固定版本和 SHA-256 下载，因此首次启动需要网络和足够磁盘空间。
+
+校验 SHA-256（与发布记录逐字符比对；不一致就不要安装）：
+
+**Windows 开发机（PowerShell）**
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\out\DeckyDSH.1.1.0.zip
+```
+
+**Steam Deck（文件复制到掌机后）**
+
+```bash
+sha256sum "$HOME/Downloads/DeckyDSH.1.1.0.zip"
+```
+
+把命令输出中的哈希与发布记录比对。不要从 GitHub 的 **Source code (zip)** 安装，那不是 Decky 插件包。
+
+本次 1.1.0 发布包实测：`verify_release.py` 输出 `OK`、`version: 1.1.0`、`files: 43`、`sha256: 70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b`、`size: 214822 bytes`；`python -m zipfile -t` 输出 `Done testing`；`Get-FileHash -Algorithm SHA256` 输出同一哈希（大写显示）。ZIP 顶层唯一目录为 `DeckyDSH/`，不含 `docs/`、`scripts/`、`handoff.md`。
+
+## 2. 安装前备份
+
+在 Steam Deck 上打开 Konsole，先关闭 DeckyDSH 面板，并确认没有正在执行的聊天或安装任务。然后执行：
+
+```bash
+BACKUP="$HOME/DeckyDSH-backup-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$BACKUP/plugin" "$BACKUP/settings"
+
+# 插件目录（可选；主要用于旧 ZIP 不可得时应急）
+if [ -d "$HOME/homebrew/plugins/DeckyDSH" ]; then
+  cp -a "$HOME/homebrew/plugins/DeckyDSH/." "$BACKUP/plugin/"
+fi
+
+# 旧版设置：回滚到旧版时必须有这一份
+if [ -d "$HOME/homebrew/settings/DeckyDSH" ]; then
+  cp -a "$HOME/homebrew/settings/DeckyDSH/." "$BACKUP/settings/"
+fi
+
+# API Key：只备份 .env 本身，权限保持 0600
+if [ -f "$HOME/homebrew/data/DeckyDSH/dsh/.env" ]; then
+  install -m 600 "$HOME/homebrew/data/DeckyDSH/dsh/.env" "$BACKUP/dsh.env"
+fi
+
+printf '备份目录：%s\n' "$BACKUP"
+```
+
+说明：
+
+- 备份目录含 API Key，只留在本机，不要上传、发群或提交到 git。
+- 不要为了“备份干净”而删除 `~/homebrew/data/DeckyDSH`：会话、运行时和语音模型都在这里；回滚通常不需要删除它们。
+- 同时保留上一版 `DeckyDSH.1.0.3.zip`。只恢复插件目录不是首选回滚方式，优先用旧 ZIP 重新安装。
+- 查看 `.env` 权限，正常应为 `600`：
+
+```bash
+stat -c '%a %n' "$HOME/homebrew/data/DeckyDSH/dsh/.env"
+```
+
+## 3. 安装或升级
+
+1. 把 `DeckyDSH.1.1.0.zip` 复制到掌机，并按第 1 节核对 SHA-256。
+2. 打开 **Decky Loader**，进入开发者设置（Developer），选择 **Install Plugin from ZIP** / 从 ZIP 安装插件。
+3. 选择 `DeckyDSH.1.1.0.zip`，等待安装完成。若 Decky 提示重载插件或重启 Decky，按提示操作。
+4. 打开快捷访问菜单（QAM）里的 **DeckyDSH**。插件标题/关于页显示的版本应与 `package.json.version`、ZIP 文件名一致。
+
+升级时：
+
+- 直接按上面的步骤安装新 ZIP 即可；Decky 会在覆盖安装时先停止旧插件。若当前 Decky 版本只允许先卸载再安装，先完成第 2 节备份。
+- 升级不要清空 `~/homebrew/data/DeckyDSH`。旧设置和 `.env` 会保留。
+- 安装后第一次打开可能需要等待运行时检查/下载。若面板停在安装页，保持掌机联网，等待完成后再进入聊天。
+
+## 4. 首次设置
+
+### 4.1 首次安装的引导
+
+首次安装后，在 QAM 打开 **DeckyDSH**，按界面上的 **Start setup / 开始设置** 向导操作。向导步骤依次为 **API Key、下载运行时、语音识别、安全选项、完成**。运行时下载来自 PyPI 或其镜像，文件带固定 SHA-256 校验，可断点续传。
+
+如果你使用 DeepSeek 官方，向导里保存的 Key 对应默认的 DeepSeek 官方预设。向导中保存的 Key 只对应 DeepSeek 官方预设；不要把其他服务商的 Key 填到 DeepSeek 官方预设里。
+
+**已知产品边界（1.1.0）**：首次设置向导的 Key 步骤仍沿用 DeepSeek 官方文案与校验流程，本次不改前端。若使用其他服务商，可在 Key 步骤点 **稍后再填 / Later** 跳过（不保存 Key），继续完成向导；完成后按 4.2 到 **设置 → 通用 → 服务商** 配置。
+
+### 4.2 配置服务商
+
+打开 **设置 → 通用**，找到 **服务商** 区域。各字段与界面文案对应如下：
+
+1. **服务商预设**：选择 `DeepSeek 官方`、`OpenAI`、`OpenRouter`、`Google Gemini`、`硅基流动 SiliconFlow`、`本地 Ollama / llama.cpp` 或 `自定义 OpenAI 兼容中转站`。
+2. **协议**：除 DeepSeek 官方外，按服务商选择：
+   - `OpenAI Chat Completions`（大多数 OpenAI 兼容服务）
+   - `OpenAI Responses`
+   - `Anthropic Messages`
+   - `Google Generative AI`
+
+   一个服务商只使用一种协议；切换协议后重新获取模型或确认模型 ID。
+3. **Base URL**：填 API 根地址，不要填完整接口路径。例如：
+
+   | 场景 | 示例 |
+   |---|---|
+   | OpenAI | `https://api.openai.com/v1` |
+   | OpenRouter | `https://openrouter.ai/api/v1` |
+   | Gemini | `https://generativelanguage.googleapis.com/v1beta` |
+   | SiliconFlow | `https://api.siliconflow.cn/v1` |
+   | 本地 Ollama / llama.cpp | `http://127.0.0.1:11434/v1` |
+   | 自定义中转站 | 由中转站提供，通常是 `https://<host>/v1` |
+
+   - 不要包含 `?`、`#` 或用户名密码（`user:pass@host`）。
+   - 不要粘贴 `/chat/completions`、`/responses`、`/messages`、`/models` 等接口结尾；这些已知结尾会在规范化时去掉。
+   - DeepSeek 官方预设固定使用官方地址。要用 DeepSeek 兼容中转站，请选 **自定义**。
+4. **API Key（先粘贴，暂不保存）**：粘贴新 Key。此时先不要点 **保存 Key**；下一步的获取模型和后面的测试连接会直接使用当前草稿和输入框里的 Key，但不会把 Key 写入 `.env`。
+   - 每个服务商分别保存 Key；切换预设后，旧预设的 Key 不会自动套到新预设。
+   - `本地 Ollama / llama.cpp` 和无 Key 的自定义服务可以留空；留空时不要填假 Key，插件会省略对应的 `apiKeyEnv`。
+5. **获取模型**：点击 **获取模型**，等待返回；模型列表会缓存到设置里，并显示更新时间。若接口不提供模型列表，或列表为空，可以直接在模型 ID 输入框手填。
+6. **新会话默认模型**：从模型列表选择，或在 **模型 ID（列表里没有可手填）** 中填写。模型 ID 允许字母、数字和 `._:/@+~-`，最长 200 字符；不要求属于固定白名单。保存服务商设置前，模型 ID 必须非空；DeepSeek 官方预设已有默认模型，其他预设没有默认值时可先获取模型或手填。
+7. **保存服务商设置**：确认模型 ID 已填写，点击 **保存服务商设置**，看到“服务商设置已保存”。这一步让当前预设成为“已保存的服务商”；**只有保存过服务商设置，才能保存或清除该预设的 Key**。如果切换预设后直接去点 **保存 Key**，界面会提示“先保存服务商设置，再保存或清除该服务商的 Key”。
+8. **保存 Key**：确认 API Key 输入框里仍是第 4 步粘贴的 Key（若已清空，重新粘贴），点击 **保存 Key**。界面之后只显示脱敏值（例如 `sk-****abcd`），不会回显明文。Key 只写入 `~/homebrew/data/DeckyDSH/dsh/.env`，不会写入 `settings.json`。如需删除当前服务商的 Key，使用 **清除 Key**。
+9. **支持看图**：模型能接收图片时打开；纯文本模型或不想发送截图时关闭。关闭后聊天页会跳过截图并给出提示。DeepSeek 官方路由不能按模型关闭视觉能力：聊天页会隐藏截图入口并提示，但模型本身仍可能接收图片，界面会显示对应说明。
+10. **测试连接**：点击 **测试连接**，确认显示“连接成功”或“连接成功 · N 个模型”。如果失败，按第 7 节排查。
+11. **再次保存服务商设置**：如果第 9 步修改了看图开关，或第 5–6 步后模型/缓存有变化，再次点击 **保存服务商设置** 让改动落盘；看到“服务商设置已保存”后再切换页面。
+
+> 修改的是“新会话默认模型”。已经打开的会话如果仍显示旧模型，在聊天页空闲时按 **Y** 开一个新会话后再试；切换服务商后不要继续在旧会话里验证新 Key。
+
+### 4.3 升级后的确认
+
+从旧版升级时，旧 `settings.json` 中的顶层 `model` 会在首次读取时迁移到 `provider` 块，`DEEPSEEK_API_KEY` 继续对应 DeepSeek 官方预设，无需重新填写。旧配置里的模型名会保留，不再强制回落到默认模型。
+
+升级后建议确认：
+
+- 设置页显示的服务商、协议、Base URL、模型和旧配置一致；
+- API Key 显示脱敏值而不是空白（Ollama 等无 Key 服务除外）；
+- 聊天页右上角的模型名正确；
+- 快捷菜单聊天、按 **X** 语音、截图、技能开关、存档备份、手动审批仍可使用。
+
+## 5. 回滚
+
+适用情况：新版无法启动、服务商配置不可用、设置页无法操作，或需要回到旧版验证问题。
+
+1. 关闭聊天和面板，确认没有任务在执行。
+2. 在 Decky Loader 中卸载当前的 DeckyDSH 插件。卸载清理会删除运行时、语音模型和活动记录，但**保留 API Key、设置和日志**；已有备份更稳妥。
+3. 在 Decky 的开发者设置中选择 **Install Plugin from ZIP**，安装上一版 `DeckyDSH.1.0.3.zip`。
+4. 恢复旧版设置（关键步骤；只回滚代码不恢复设置，旧版可能无法识别 v2 的 `provider` 块）：
+
+```bash
+rm -rf "$HOME/homebrew/settings/DeckyDSH"
+mkdir -p "$HOME/homebrew/settings/DeckyDSH"
+cp -a "$BACKUP/settings/." "$HOME/homebrew/settings/DeckyDSH/"
+```
+
+5. 恢复旧版 `.env`（会覆盖升级后新增的 provider Key；如升级后新增了仍想保留的 Key，先手工合并，且不要把内容贴到聊天或日志里）：
+
+```bash
+mkdir -p "$HOME/homebrew/data/DeckyDSH/dsh"
+install -m 600 "$BACKUP/dsh.env" "$HOME/homebrew/data/DeckyDSH/dsh/.env"
+```
+
+6. 打开插件，确认版本、Key 脱敏值和旧模型恢复。若旧版需要重新下载运行时/语音模型，按界面提示操作。
+
+如果旧 ZIP 已不可得，可在应急情况下恢复第 2 节备份的插件目录，然后重载插件：
+
+```bash
+rm -rf "$HOME/homebrew/plugins/DeckyDSH"
+mkdir -p "$HOME/homebrew/plugins/DeckyDSH"
+cp -a "$BACKUP/plugin/." "$HOME/homebrew/plugins/DeckyDSH/"
+```
+
+这属于应急路径；Decky 的插件注册信息可能仍需重载插件或重启 Decky 才会刷新，能用旧 ZIP 时优先用旧 ZIP。
+
+## 6. 旧配置迁移
+
+- 旧版 `settings.json` 没有 `provider` 块时，会按 `deepseek` 预设生成 v2 的 `provider` 块，顶层 `model` 被移除。
+- 旧 `DEEPSEEK_API_KEY` 无需迁移；它天然对应 DeepSeek 官方预设。
+- 旧模型名不在旧白名单中也会原样保留；`load()` 只读，首次保存后写回 v2。
+- 迁移后的 Key 仍然只存在 `.env`，不会进入 `settings.json`。
+- 回滚到旧版前必须恢复第 2 节的旧设置备份，否则旧版可能读不懂 v2 设置。
+
+## 7. 常见问题
+
+### 7.1 保存 Key 后仍提示未保存 / 401、403
+
+- 确认 Key 属于当前选中的服务商；切换预设后需要重新保存对应 Key。
+- 确认没有多复制空格、引号或换行。Key 只在保存时提交，页面之后只显示脱敏值。
+- 某些中转站使用自己的 Key 前缀和鉴权方式，请按中转站文档选择协议，并确认 Base URL 正确。
+- 如果服务商确实不需要 Key（本地 Ollama / llama.cpp），留空即可，不要填 `sk-...` 占位符。
+
+### 7.2 获取模型失败：404、405、501 或“不支持获取模型列表”
+
+该服务商可能没有 `/models` 接口，或 Base URL 少了/多了路径段。可以先点击 **测试连接**；仍失败时，在模型 ID 输入框手填服务商文档给出的模型 ID，保存后即可使用。不要为了绕过问题伪造模型列表。
+
+### 7.3 超时、DNS 或 TLS 错误
+
+- 检查掌机网络和代理；Base URL 必须是掌机能访问的地址。
+- 本地 Ollama 只在掌机本机监听时，用 `http://127.0.0.1:11434/v1`；先确认 Ollama 服务已启动并且模型已拉取。
+- 不要把 Base URL 写成完整聊天接口，也不要带查询串。
+
+### 7.4 模型列表为空
+
+服务商可能返回空数组。直接手填模型 ID；或换用支持模型列表的协议/地址后重试。空列表不会阻止保存已填写的模型 ID。
+
+### 7.5 DeepSeek 官方和 DeepSeek 兼容中转站怎么选
+
+- 用 DeepSeek 官方 Key 和官方地址：选 **DeepSeek 官方**。该预设固定官方 Base URL，不支持逐模型关闭看图。
+- 用中转站、自建网关或兼容服务：选 **自定义**，按网关能力选协议（常见是 `OpenAI Chat Completions`），填写网关 Base URL 和该网关的 Key。
+
+### 7.6 看图开关
+
+- 纯文本模型：关闭 **支持看图**，聊天页会跳过截图并提示。
+- 支持图片的模型：打开；首次发送截图前确认服务商计费与隐私政策。
+- DeepSeek 官方预设：界面会提示无法逐模型关闭视觉能力，聊天页隐藏截图入口，但模型仍可能接收图片。
+
+### 7.7 设置改了但当前会话没变化
+
+设置作用于新会话。在聊天页空闲时按 **Y** 开新会话；切换服务商后尤其不要复用旧会话验证。若仍异常，查看插件 **设置 → 关于** 中的日志（日志已脱敏，不包含 Key）。
+
+## 8. 文件位置速查
+
+| 内容 | Steam Deck 路径 |
+|---|---|
+| 插件目录 | `~/homebrew/plugins/DeckyDSH` |
+| 设置 | `~/homebrew/settings/DeckyDSH/settings.json` |
+| 运行数据 | `~/homebrew/data/DeckyDSH` |
+| dsh 数据目录 | `~/homebrew/data/DeckyDSH/dsh` |
+| API Key 文件 | `~/homebrew/data/DeckyDSH/dsh/.env`（权限 600） |
+| 日志 | `~/homebrew/logs/DeckyDSH` |
+| 默认工作目录 | `~/DeckyDSH` |
+
+安全提醒：`settings.json`、日志和前端只应出现脱敏后的 Key。不要把 `.env`、备份目录或带 Key 的截图发到群里；如怀疑 Key 泄露，先到服务商控制台吊销，再在本机重新保存。
