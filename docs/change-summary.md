@@ -1,22 +1,24 @@
 # DeckyDSH 多服务商版 · 改动摘要
 
-> 状态：**最终稿（1.1.0）**。所有数字来自 2026-12-19 本地实测输出；逐条验收矩阵见 `C:\Users\Administrator\projects\DeckyDSH\docs\release-checklist.md`。未实机验证项在「已知限制」如实列出。
+> 状态：**最终稿（1.1.1，2026-12-19 重新打包）**。所有数字来自 2026-12-19 本地实测输出；逐条验收矩阵见 `C:\Users\Administrator\projects\DeckyDSH\docs\release-checklist.md`。未实机验证项在「已知限制」如实列出。1.1.0 的发布记录保留在 `docs/release-checklist.md` §0.1。
 
 ## 发布信息
 
 | 项目 | 值 |
 |---|---|
-| 版本 | `1.1.0`（`C:\Users\Administrator\projects\DeckyDSH\package.json` 与 ZIP 内 `DeckyDSH/package.json` 一致） |
-| 构建输入（`git rev-parse HEAD`） | 发布提交 `3137d4e9362fa2154cceda430d3f1e2f2d324437`（`feat: 多服务商改造 1.1.0`），已推送 `origin/feat/multi-provider`；改动基于 `992536d891554b72c160ee008d29c0f4ff572ccb`（`Release v1.0.3`）的工作区构建，提交后源码未变、工作区干净 |
+| 版本 | `1.1.1`（`C:\Users\Administrator\projects\DeckyDSH\package.json` 与 ZIP 内 `DeckyDSH/package.json` 一致） |
+| 构建输入（`git rev-parse HEAD`） | 发布提交 `@@RELEASE@@`（`feat: 首次向导多服务商改造并发布 1.1.1`），已推送 `origin/feat/multi-provider`；改动基于 `49a85f9c1805d9f6bd50479425bd74a1f171afcb`（`docs: 记录 Steam Deck 1.1.0 安装复核结果`）的工作区构建，ZIP 构建时源码未变；`docs/security-checklist.md` 为规范组并行修改，未纳入本次提交 |
 | 发布日期 | 2026-12-19 |
-| ZIP | `C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.0.zip` |
-| 文件数 / 大小 | 43 个文件 / 214822 字节（ZIP 条目 62） |
-| SHA-256 | `70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b` |
+| ZIP | `C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.1.zip` |
+| 文件数 / 大小 | 43 个文件 / 218839 字节（ZIP 条目 62） |
+| SHA-256 | `b88ac46391be2aae6c9f6ae7611153f104d0af35b2c6263adc8dc0616ed2055d` |
 | 校验 | `verify_release.py` exit 0；`python -m zipfile -t` exit 0（`Done testing`）；`Get-FileHash` 同哈希 |
 
 ## 改动范围
 
 `git diff --stat`（已跟踪文件）：`14 files changed, 693 insertions(+), 113 deletions(-)`；另有 21 个新文件；合计 35 个文件。发布提交 `3137d4e9362fa2154cceda430d3f1e2f2d324437`（`feat: 多服务商改造 1.1.0`）：`35 files changed, 5494 insertions(+), 113 deletions(-)`，已推送 `origin/feat/multi-provider`，工作区干净。
+
+**1.1.1（2026-12-19 重新打包）**：本轮只改前端 7 个文件、`package.json`（仅 `version` 由 `1.1.0` 改为 `1.1.1`）和发布文档，**未改**后端、`main.py`、`py_modules/`、`scripts/`、`skills/`、`tests/backend/`。发布提交 `@@RELEASE@@`（`feat: 首次向导多服务商改造并发布 1.1.1`）：`@@COMMITSTAT@@`，已推送 `origin/feat/multi-provider`。提交前工作区 10 个已修改文件（`git diff --stat` = `10 files changed, 697 insertions(+), 127 deletions(-)`），其中 `docs/security-checklist.md` 为规范组并行修改、未纳入本次提交；提交后 `git status --short` 仅剩该文件。上列 1.1.0 的 35 文件统计与下方后端段落保持不变（1.1.0 已发布）。
 
 ### 后端（Python）
 
@@ -31,6 +33,7 @@
 ### 前端（TypeScript / React）
 
 - 设置页服务商区域：预设、协议、Base URL、脱敏 Key、获取模型、模型下拉/手填、支持看图、测试连接（`src/views/ProviderSettings.tsx`、`src/utils/providerForm.ts`、`src/utils/providers.ts`）。
+- **1.1.1 新增**：首次设置向导的服务商 + Key 步骤（`src/views/SetupPage.tsx`）：预设/协议/Base URL、获取模型或手填模型、测试连接、支持看图；需 Key 的预设为「检查并保存」+「稍后再填」，Ollama 严格免 Key（无输入、无二维码），custom 可选 Key（默认免 Key 可直接继续，展开后可手填或扫码）。按钮与 Key 输入判定抽为纯函数（`src/utils/providers.ts` 的 `providerKeyReady`、`keyStepHeaderButtons`），只依据已保存的服务商与展开状态，不受 `dirty` 影响；保存 Key 按钮仍由 `dirty` 控制禁用（`SetupPage.tsx` 的 `saveKeyDisabled`）；`src/utils/providerForm.ts` 的 `providerHandoffKey` 用于手机扫码交接。三语文案新增 7 个 key：`keyOptionalNote`、`keyCustomOptionalNote`、`keyOptionalShow`、`keyOptionalHide`、`doneKeyNotNeeded`、`doneProvider`、`providerKeyFetchFirst`。
 - 聊天页视觉开关提示（`src/views/Chat.tsx`，仅新增 `visionEnabled` 与 `chatVisionUnsupported` 提示，无删除）。
 - 设置页集成（`src/views/Pages.tsx`）与 RPC 类型（`src/utils/backend.ts`）。
 - 三语文案（`src/utils/locales.ts`）与前端测试（`tests/frontend/providers.test.mjs`）。
@@ -40,13 +43,15 @@
 - `docs/dsh-provider-spec.md`、`docs/security-checklist.md`、`docs/change-plan.md`（实现/规范组）。
 - `docs/install-and-rollback.md`、`docs/release-checklist.md`、`docs/change-summary.md`（测试发布组）。
 - `scripts/package_release.py`、`scripts/verify_release.py`（打包与校验）。
-- `out/DeckyDSH.1.1.0.zip` 与 SHA-256。
+- `out/DeckyDSH.1.1.1.zip`（当前）与 `out/DeckyDSH.1.1.0.zip`（历史，保留）及各自 SHA-256。
 
 ### 文件清单
 
 已修改（14）：`main.py`、`package.json`（仅 `version`）、`py_modules/api_key.py`、`py_modules/chat.py`、`py_modules/key_handoff.py`、`py_modules/net.py`、`py_modules/plugin_settings.py`、`scripts/package_release.py`、`src/utils/backend.ts`、`src/utils/locales.ts`、`src/views/Chat.tsx`、`src/views/Pages.tsx`、`tests/backend/test_chat.py`、`tests/backend/test_key_handoff.py`。
 
 新增（21）：`docs/change-plan.md`、`docs/change-summary.md`、`docs/dsh-provider-spec.md`、`docs/install-and-rollback.md`、`docs/release-checklist.md`、`docs/security-checklist.md`、`handoff.md`、`py_modules/models.py`、`py_modules/providers.py`、`scripts/verify_release.py`、`src/utils/providerForm.ts`、`src/utils/providers.ts`、`src/views/ProviderSettings.tsx`、`tests/backend/test_api_key_v2.py`、`tests/backend/test_main.py`、`tests/backend/test_models.py`、`tests/backend/test_net.py`、`tests/backend/test_provider_spec.py`、`tests/backend/test_providers.py`、`tests/backend/test_settings_v2.py`、`tests/frontend/providers.test.mjs`。
+
+1.1.1 修改（12）：`package.json`（仅 `version`）、`src/utils/locales.ts`、`src/utils/providerForm.ts`、`src/utils/providers.ts`、`src/views/Panel.tsx`、`src/views/ProviderSettings.tsx`、`src/views/SetupPage.tsx`、`tests/frontend/providers.test.mjs`、`docs/change-summary.md`、`docs/install-and-rollback.md`、`docs/release-checklist.md`、`handoff.md`。`docs/security-checklist.md` 为规范组并行修改，未纳入本次提交。
 
 ## 接口与行为变化
 
@@ -85,40 +90,43 @@
 
 | 命令 | 结果 | 用例数 / 跳过数 | 证据 |
 |---|---|---|---|
-| `pnpm run typecheck` | exit 0 | — | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t4-typecheck-final.log` |
-| `pnpm test` | exit 0 | 前端 24/24；后端 265，skipped 3 | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t4-pnpm-test.log` |
-| `pnpm run build` | exit 0 | — | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t4-build.log`；`dist/index.js` 281929 字节，`created dist in 5.2s` |
-| `python -m unittest discover -s tests -v` | exit 0 | 265，skipped 3 | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t4-python-unittest.log`；`Ran 265 tests in 13.348s` / `OK (skipped=3)` |
-| `python scripts\verify_release.py --zip out\DeckyDSH.1.1.0.zip --version 1.1.0` | exit 0 | — | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t4-verify-release.log`；`OK`、`files: 43`、`size: 214822 bytes` |
-| `python -m zipfile -t out\DeckyDSH.1.1.0.zip` | exit 0 | — | `Done testing` |
-| `Get-FileHash -Algorithm SHA256 out\DeckyDSH.1.1.0.zip` | — | — | 同 SHA-256（大写显示） |
-| 敏感文件/密钥扫描 | 无真实凭据 | — | `git ls-files` 禁止模式无命中；`git grep`（含 `--untracked`）仅命中 `tests/backend/test_log.py:18` 假 Key 夹具；113 个文本文件补充扫描、`dist/`+`out/` 扫描均无命中；ZIP 内扫描由 `verify_release.py` 通过 |
+| `pnpm run typecheck` | exit 0 | — | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t5-typecheck.log` |
+| `pnpm test` | exit 0 | 前端 32/32；后端 265，skipped 3 | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t5-pnpm-test.log`；前端 `duration_ms 285.8435`，后端 `Ran 265 tests in 14.273s` |
+| `pnpm run build` | exit 0 | — | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t5-build.log`；`dist/index.js` 298778 字节，`created dist in 6.1s` |
+| `python -m unittest discover -s tests -v` | exit 0 | 265，skipped 3 | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t5-python-unittest.log`；`Ran 265 tests in 13.554s` / `OK (skipped=3)` |
+| `python scripts\package_release.py` | exit 0 | — | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t5-package.log`；stdout `Wrote ...\out\DeckyDSH.1.1.1.zip (DeckyDSH 1.1.1)` |
+| `python scripts\verify_release.py --zip out\DeckyDSH.1.1.1.zip --version 1.1.1` | exit 0 | — | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t5-verify-release.log`；`OK`、`files: 43`、`size: 218839 bytes` |
+| `python -m zipfile -t out\DeckyDSH.1.1.1.zip` | exit 0 | — | `C:\Users\Administrator\AppData\Local\Temp\deckydsh-t5-zipfile-test.log`；`Done testing` |
+| `Get-FileHash -Algorithm SHA256 out\DeckyDSH.1.1.1.zip` | — | — | 同 SHA-256（大写显示） |
+| 敏感文件/密钥扫描 | 无真实凭据 | — | `git ls-files` 禁止模式无命中；`git grep`（含 `--untracked`）仅命中 `tests/backend/test_log.py:18` 假 Key 夹具；113 个文本文件补充扫描命中 20 处、全部为测试夹具（`test_log.py:18`、`test_main.py` 17 处、`test_models.py:10`、`test_provider_spec.py:34`）；`dist/`+`out/` 扫描无命中；ZIP 内扫描由 `verify_release.py` 通过 |
 
 > 环境：Node `v24.19.0`、pnpm `12.30.1`、Python `3.12.10`（`C:\Users\Administrator\AppData\Local\Programs\Python\Python312\python.exe`）。PowerShell 将 pnpm 正常脚本输出显示为 `NativeCommandError`，不代表失败；已复跑确认 `$LASTEXITCODE=0`。
 
 > 跳过 3 项：`test_provider_spec.KeyStorageContractTest.test_the_env_file_is_owner_only`（`POSIX permission bits are not meaningful on Windows`）、`test_uninstall_cleanup.UninstallCleanupTest.test_reinstall_keeps_the_downloads` 与 `test_uninstall_cleanup.UninstallCleanupTest.test_uninstall_deletes_the_downloads_and_keeps_the_key`（`needs a POSIX shell`）。0600 写入路径另有 `test_api_key_v2.test_the_file_is_written_with_owner_only_permissions` 通过（spy `os.open`/`os.chmod` 断言 `0o600`）。
 
+> 扫描脚本更正：1.1.0 记录的「113 个文本文件补充扫描无命中」是当时脚本把路径当文本搜索（未用 `-LiteralPath`）造成的假 0；1.1.1 已修正并复跑，命中 20 处夹具，见上表。`git grep`、ZIP 内扫描与构建产物扫描的 0 命中结论不受影响。
+
 独立验证命令、发布门禁和需求逐条矩阵见 `C:\Users\Administrator\projects\DeckyDSH\docs\release-checklist.md`。
 
 ## 发布产物
 
-- ZIP：`C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.0.zip`
+- ZIP：`C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.1.zip`（历史 1.1.0 包 `out\DeckyDSH.1.1.0.zip` 保留，SHA-256 见 `docs/release-checklist.md` §0.1）
 - 顶层目录：`DeckyDSH/`（唯一）
-- 内容：`plugin.json`（`flags: []`，无 debug flag）、`main.py`、`package.json`（`version: 1.1.0`）、`dist/index.js`（281929 字节）、`py_modules/`（19 个文件）、`skills/`（29 个条目）、`runtime/manifest.json`、`runtime/voice.json`、`agent/`、`dsh/LICENSE`。
-- 大小 / 文件数 / 条目：214822 字节 / 43 文件 / 62 条目。
-- SHA-256：`70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b`。
-- ZIP 不含 `docs/`、`scripts/`、`handoff.md`，因此回填这些文件与发布提交不会改变本次 ZIP SHA；发布提交 `3137d4e` 后复核 SHA-256 未变；若源码或换行变化，必须重新打包并更新 SHA。
+- 内容：`plugin.json`（`flags: []`，无 debug flag）、`main.py`、`package.json`（`version: 1.1.1`）、`dist/index.js`（298778 字节，SHA-256 `74864e4a44fe98c2a89e9b4fe656ecba714b9173d8c8add8d6b77e1afdaf5a0d`）、`py_modules/`（19 个文件）、`skills/`（29 个条目）、`runtime/manifest.json`、`runtime/voice.json`、`agent/`、`dsh/LICENSE`。
+- 大小 / 文件数 / 条目：218839 字节 / 43 文件 / 62 条目。
+- SHA-256：`b88ac46391be2aae6c9f6ae7611153f104d0af35b2c6263adc8dc0616ed2055d`。
+- ZIP 不含 `docs/`、`scripts/`、`handoff.md`，因此回填这些文件与发布提交不会改变本次 ZIP SHA；回填后复核 SHA-256 未变；若源码或换行变化，必须重新打包并更新 SHA。
 
 ## 已知限制
 
-- 项目规则禁止连接、登录或操作 Steam Deck，因此**没有实机安装、手柄按键、真实掌机网络/代理、真实 provider 联网和视觉布局验证**；发布前只能提供本地构建、测试、静态检查、ZIP 校验与代码审查证据。
-- **S2 已知产品边界**：首次设置向导的 Key 步骤仍沿用 DeepSeek 官方文案与校验流程，本次不改前端；使用其他服务商可在 Key 步骤点 **稍后再填 / Later** 跳过，完成向导后到 **设置 → 通用 → 服务商** 配置。向导中保存的 Key 只对应 DeepSeek 官方预设。
+- **1.1.1 未在 Steam Deck 实机安装验证**：本轮只提供本地构建、测试、静态检查、ZIP 校验与代码审查证据；1.1.0 已由用户安装到掌机（2026-12-19 19:09 完成安装复核，见 `handoff.md`）。1.1.1 的覆盖安装、新向导流程、手柄按键、真实掌机网络/代理、真实 provider 联网和视觉布局仍需用户在掌机上验证。
+- **S2（首次向导不支持多服务商）已修复（1.1.1）**：向导改为「服务商和 Key」步骤，支持预设/协议/Base URL、获取模型或手填、测试连接、支持看图；需 Key 的服务商为「检查并保存」+「稍后再填」，Ollama 严格免 Key 直达，custom 可选 Key（默认免 Key、展开后可手填或扫码）。1.1.0 曾存在该产品边界；规范组已在 `docs/security-checklist.md` §7 将 S2 标为已关闭（该文件为并行修改，未纳入本次提交）。实机验证仍见上一条。
 - **DeepSeek 官方 `/models` 实际返回 id 未联网证实**：预设模型 id 为 `deepseek-flash` / `deepseek-v4-pro`；服务端列表与内置两模型按 id 合并、无别名映射，未列出的 id 原样透传。
 - **Windows 上跳过 3 个 POSIX 相关用例**：`.env` 0600 权限位断言 1 个、卸载清理 POSIX shell 2 个；0600 写入路径由 `test_api_key_v2` 的 spy 测试覆盖，不等于 POSIX 权限位实测。
 - 上游仓库根目录没有 LICENSE 文件；不伪造根许可证。`dsh/LICENSE` 保留并随 ZIP 分发。
 - dsh 运行时与语音模型不在 ZIP 内，首次使用需要联网下载，版本与 SHA-256 由 `runtime/manifest.json` / `runtime/voice.json` 固定。
 - 真实第三方服务商的 Key、网络和计费行为未在本次本地验证中实测；后端以 mock HTTP 单测覆盖 401/403、404/405/501、超时、空列表等分支。
-- 系统 `core.autocrlf=true`，本机干净检出会得到 CRLF 工作区；本次 ZIP 基于发布提交 `3137d4e` 的 LF 工作区快照构建。若从干净检出重新 build/打包导致字节变化，需按 `docs/release-checklist.md` §4 重新打包、校验并更新本页与 `docs/install-and-rollback.md`、`docs/release-checklist.md` 的 SHA-256。
+- 系统 `core.autocrlf=true`，本机干净检出会得到 CRLF 工作区；本次 ZIP 基于 1.1.1 工作区（基线 `49a85f9`，发布提交 `@@RELEASE@@`）的 LF 快照构建。若从干净检出重新 build/打包导致字节变化，需按 `docs/release-checklist.md` §4 重新打包、校验并更新本页与 `docs/install-and-rollback.md`、`docs/release-checklist.md` 的 SHA-256。
 
 ## 许可证与署名
 

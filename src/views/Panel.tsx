@@ -1,8 +1,9 @@
 import { ButtonItem, Navigation, PanelSection, PanelSectionRow } from "@decky/ui";
 import { useEffect, useState } from "react";
-import { getStatus, RuntimeStatus } from "../utils/backend";
+import { getSettings, getStatus, RuntimeStatus, SettingsView } from "../utils/backend";
 import { megabytes } from "../utils/format";
 import { useT } from "../utils/i18n";
+import { providerKeyReady } from "../utils/providers";
 import { SETUP_ROUTE } from "../utils/routes";
 import { colors } from "../utils/theme";
 import Chat from "./Chat";
@@ -16,16 +17,21 @@ function open(route: string) {
 export default function Panel() {
   const t = useT();
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
+  const [settings, setSettings] = useState<SettingsView | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
-    getStatus().then(next => { if (live) setStatus(next); }, () => { if (live) setFailed(true); });
+    Promise.all([getStatus(), getSettings()]).then(([nextStatus, nextSettings]) => {
+      if (!live) return;
+      setStatus(nextStatus);
+      setSettings(nextSettings);
+    }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, []);
 
   if (failed) return <PanelSection><PanelSectionRow>{t("statusFailed")}</PanelSectionRow></PanelSection>;
-  if (!status) return <PanelSection><PanelSectionRow>{t("checking")}</PanelSectionRow></PanelSection>;
+  if (!status || !settings) return <PanelSection><PanelSectionRow>{t("checking")}</PanelSectionRow></PanelSection>;
 
   if (!status.supported) {
     const message = status.reason === "old_glibc"
@@ -36,7 +42,8 @@ export default function Panel() {
 
   // Voice is the only input, so speech recognition is part of setup where this CPU can run it.
   const voiceReady = status.voice_installed || !status.voice_supported;
-  if (!status.installed || !status.has_api_key || !voiceReady) {
+  const keyReady = providerKeyReady(settings.provider, status.has_api_key);
+  if (!status.installed || !keyReady || !voiceReady) {
     // PanelSection titles are upper-cased by Steam, which mangles the product name.
     return <PanelSection>
       <PanelSectionRow><div style={{ fontSize: 16, fontWeight: 700, color: colors.text }}>{t("setupTitle")}</div></PanelSectionRow>
@@ -44,7 +51,7 @@ export default function Panel() {
       <PanelSectionRow>{t("setupNoSudo")}</PanelSectionRow>
       <PanelSectionRow>
         <ButtonItem layout="below" onClick={() => open(SETUP_ROUTE)}>
-          {status.installed || status.has_api_key || status.voice_installed ? t("finishSetup") : t("startSetup")}
+          {status.installed || keyReady || status.voice_installed ? t("finishSetup") : t("startSetup")}
         </ButtonItem>
       </PanelSectionRow>
     </PanelSection>;

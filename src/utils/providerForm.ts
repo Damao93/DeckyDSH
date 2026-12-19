@@ -70,3 +70,12 @@ export function probeKeyNotice(
   if (keyOptional && !hasApiKey) return null;
   return hasApiKey ? "providerKeyOtherProvider" : "providerKeyEmpty";
 }
+
+/**
+ * Identity of the saved provider for remounting the phone handoff. Changing
+ * the preset, protocol, base URL or model must stop the old handoff and start
+ * one that checks and saves against the newly saved provider.
+ */
+export function providerHandoffKey(provider: ProviderSettings): string {
+  return [provider.preset, provider.protocol, provider.base_url, provider.model].join("|");
+}

@@ -2,16 +2,17 @@
 
 本文面向安装多服务商版的 Steam Deck 用户，覆盖安装前备份、Decky 安装、首次配置、旧配置迁移和回滚。安装包由本地开发机构建；本文档不要求、也不包含对 Steam Deck 的远程操作。
 
-> **发布信息（1.1.0 最终发布包）**
-> - 版本：`1.1.0`（以 `C:\Users\Administrator\projects\DeckyDSH\package.json` 的 `version` 为准，ZIP 内 `DeckyDSH/package.json` 同值）
-> - 产物：`C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.0.zip`
-> - SHA-256：`70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b`
-> - 大小 / 文件数：214822 字节 / 43 个文件（ZIP 条目 62）
-> - 构建输入：发布提交 `3137d4e9362fa2154cceda430d3f1e2f2d324437`（`feat: 多服务商改造 1.1.0`，已推送 `origin/feat/multi-provider`）；改动基于 `992536d891554b72c160ee008d29c0f4ff572ccb`（`Release v1.0.3`）的工作区构建
+> **发布信息（1.1.1 当前发布包）**
+> - 版本：`1.1.1`（以 `C:\Users\Administrator\projects\DeckyDSH\package.json` 的 `version` 为准，ZIP 内 `DeckyDSH/package.json` 同值）
+> - 产物：`C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.1.zip`
+> - SHA-256：`b88ac46391be2aae6c9f6ae7611153f104d0af35b2c6263adc8dc0616ed2055d`
+> - 大小 / 文件数：218839 字节 / 43 个文件（ZIP 条目 62）
+> - 构建输入：发布提交 `@@RELEASE@@`（`feat: 首次向导多服务商改造并发布 1.1.1`，已推送 `origin/feat/multi-provider`）；改动基于 `49a85f9c1805d9f6bd50479425bd74a1f171afcb`（`docs: 记录 Steam Deck 1.1.0 安装复核结果`）的工作区构建；`docs/security-checklist.md` 为规范组并行修改，未纳入本次提交
 > - 发布日期：2026-12-19
-> - 校验：`python scripts\verify_release.py --zip out\DeckyDSH.1.1.0.zip --version 1.1.0` exit 0；`python -m zipfile -t out\DeckyDSH.1.1.0.zip` exit 0（`Done testing`）；`Get-FileHash` 输出同哈希
+> - 校验：`python scripts\verify_release.py --zip out\DeckyDSH.1.1.1.zip --version 1.1.1` exit 0；`python -m zipfile -t out\DeckyDSH.1.1.1.zip` exit 0（`Done testing`）；`Get-FileHash` 输出同哈希
 >
-> 本记录对应 1.1.0 发布包。发布提交后已复核 ZIP SHA-256 未变；若源码或换行发生变化，必须重新打包并更新本页 SHA-256。
+> 本记录对应 1.1.1 发布包。回填文档与发布提交后已复核 ZIP SHA-256 未变；若源码或换行发生变化，必须重新打包并更新本页 SHA-256。
+> - 历史：`1.1.0` 包为 `C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.0.zip`（214822 字节 / 43 个文件，SHA-256 `70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b`，发布提交 `3137d4e`）；用户已于 2026-12-19 在掌机安装 1.1.0，1.1.1 为在其上的覆盖升级。
 
 ## 1. 发布包与完整性
 
@@ -38,18 +39,18 @@
 **Windows 开发机（PowerShell）**
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\out\DeckyDSH.1.1.0.zip
+Get-FileHash -Algorithm SHA256 .\out\DeckyDSH.1.1.1.zip
 ```
 
 **Steam Deck（文件复制到掌机后）**
 
 ```bash
-sha256sum "$HOME/Downloads/DeckyDSH.1.1.0.zip"
+sha256sum "$HOME/Downloads/DeckyDSH.1.1.1.zip"
 ```
 
 把命令输出中的哈希与发布记录比对。不要从 GitHub 的 **Source code (zip)** 安装，那不是 Decky 插件包。
 
-本次 1.1.0 发布包实测：`verify_release.py` 输出 `OK`、`version: 1.1.0`、`files: 43`、`sha256: 70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b`、`size: 214822 bytes`；`python -m zipfile -t` 输出 `Done testing`；`Get-FileHash -Algorithm SHA256` 输出同一哈希（大写显示）。ZIP 顶层唯一目录为 `DeckyDSH/`，不含 `docs/`、`scripts/`、`handoff.md`。
+本次 1.1.1 发布包实测：`verify_release.py` 输出 `OK`、`version: 1.1.1`、`files: 43`、`sha256: b88ac46391be2aae6c9f6ae7611153f104d0af35b2c6263adc8dc0616ed2055d`、`size: 218839 bytes`；`python -m zipfile -t` 输出 `Done testing`；`Get-FileHash -Algorithm SHA256` 输出同一哈希（大写显示）。ZIP 顶层唯一目录为 `DeckyDSH/`，不含 `docs/`、`scripts/`、`handoff.md`。
 
 ## 2. 安装前备份
 
@@ -81,7 +82,7 @@ printf '备份目录：%s\n' "$BACKUP"
 
 - 备份目录含 API Key，只留在本机，不要上传、发群或提交到 git。
 - 不要为了“备份干净”而删除 `~/homebrew/data/DeckyDSH`：会话、运行时和语音模型都在这里；回滚通常不需要删除它们。
-- 同时保留上一版 `DeckyDSH.1.0.3.zip`。只恢复插件目录不是首选回滚方式，优先用旧 ZIP 重新安装。
+- 同时保留上一版 `DeckyDSH.1.1.0.zip`（更旧的 `DeckyDSH.1.0.3.zip` 如仍保留也可用）。只恢复插件目录不是首选回滚方式，优先用旧 ZIP 重新安装。
 - 查看 `.env` 权限，正常应为 `600`：
 
 ```bash
@@ -90,9 +91,9 @@ stat -c '%a %n' "$HOME/homebrew/data/DeckyDSH/dsh/.env"
 
 ## 3. 安装或升级
 
-1. 把 `DeckyDSH.1.1.0.zip` 复制到掌机，并按第 1 节核对 SHA-256。
+1. 把 `DeckyDSH.1.1.1.zip` 复制到掌机，并按第 1 节核对 SHA-256。
 2. 打开 **Decky Loader**，进入开发者设置（Developer），选择 **Install Plugin from ZIP** / 从 ZIP 安装插件。
-3. 选择 `DeckyDSH.1.1.0.zip`，等待安装完成。若 Decky 提示重载插件或重启 Decky，按提示操作。
+3. 选择 `DeckyDSH.1.1.1.zip`，等待安装完成。若 Decky 提示重载插件或重启 Decky，按提示操作。
 4. 打开快捷访问菜单（QAM）里的 **DeckyDSH**。插件标题/关于页显示的版本应与 `package.json.version`、ZIP 文件名一致。
 
 升级时：
@@ -105,11 +106,21 @@ stat -c '%a %n' "$HOME/homebrew/data/DeckyDSH/dsh/.env"
 
 ### 4.1 首次安装的引导
 
-首次安装后，在 QAM 打开 **DeckyDSH**，按界面上的 **Start setup / 开始设置** 向导操作。向导步骤依次为 **API Key、下载运行时、语音识别、安全选项、完成**。运行时下载来自 PyPI 或其镜像，文件带固定 SHA-256 校验，可断点续传。
+首次安装后，在 QAM 打开 **DeckyDSH**，按界面上的 **Start setup / 开始设置** 向导操作。向导步骤依次为 **服务商和 Key、下载运行时、语音识别、安全设置、完成**。运行时下载来自 PyPI 或其镜像，文件带固定 SHA-256 校验，可断点续传。
 
-如果你使用 DeepSeek 官方，向导里保存的 Key 对应默认的 DeepSeek 官方预设。向导中保存的 Key 只对应 DeepSeek 官方预设；不要把其他服务商的 Key 填到 DeepSeek 官方预设里。
+**服务商和 Key 步骤**（1.1.1 起）：大标题是「选择模型服务商和 API Key」，可直接在这一页完成服务商配置，不必等向导结束再去设置页：
 
-**已知产品边界（1.1.0）**：首次设置向导的 Key 步骤仍沿用 DeepSeek 官方文案与校验流程，本次不改前端。若使用其他服务商，可在 Key 步骤点 **稍后再填 / Later** 跳过（不保存 Key），继续完成向导；完成后按 4.2 到 **设置 → 通用 → 服务商** 配置。
+1. 在 **服务商预设** 中选择 `DeepSeek 官方`、`OpenAI`、`OpenRouter`、`Google Gemini`、`硅基流动 SiliconFlow`、`本地 Ollama / llama.cpp` 或 `自定义 OpenAI 兼容中转站`；按需选择 **协议**、填写 **Base URL**（字段含义与第 4.2 节相同）。
+2. 填好模型：点 **获取模型** 拉取并选择，或在 **模型 ID（列表里没有可手填）** 中填写；可先点 **测试连接** 确认。**支持看图** 开关也在这一页，之后仍可在设置页修改。
+3. 点击 **保存服务商设置**，让当前预设成为“已保存的服务商”。**只有保存过服务商设置，才能保存或清除该预设的 Key**。
+4. 保存 Key 或跳过：
+   - **需要 Key 的服务商**：顶部按钮为 **检查并保存** 和 **稍后再填**。**检查并保存** 会先校验 Key 再保存，成功后自动进入下一步；**稍后再填** 跳过 Key，之后到 **设置 → 通用 → 服务商** 补填。若服务商设置还有未保存的改动，**检查并保存** 会禁用，先点 **保存服务商设置**。
+   - **本地 Ollama / llama.cpp**：严格免 Key，不显示 Key 输入框和二维码，顶部只有 **下一步**，页面提示该服务商无需 Key。
+   - **自定义**：默认按免 Key 处理，顶部只有 **下一步**，可直接继续。若中转站需要 Key，点 **添加 API Key（可选）** 展开手填或手机扫码区域，顶部会出现 **保存 Key** 与 **下一步**；保存后留在本页并显示脱敏提示，不会自动跳步。
+
+Key 输入区上方的二维码供同一局域网的手机打开后把 Key 发回掌机（避免在手柄上逐字输入）；Ollama 不显示二维码，自定义只在展开可选 Key 区域且服务商设置已保存后显示。向导中保存的 Key 只对应当时选中的服务商，只写入掌机上的 `.env`（权限 600），界面之后只显示脱敏值（如 `sk-****abcd`）。不要把 A 服务商的 Key 填到 B 服务商的预设里。
+
+向导与设置页读写同一份设置：在向导里保存的服务商和 Key，打开 **设置 → 通用 → 服务商** 即可看到并继续修改，无需重复配置。
 
 ### 4.2 配置服务商
 
@@ -167,21 +178,24 @@ stat -c '%a %n' "$HOME/homebrew/data/DeckyDSH/dsh/.env"
 
 1. 关闭聊天和面板，确认没有任务在执行。
 2. 在 Decky Loader 中卸载当前的 DeckyDSH 插件。卸载清理会删除运行时、语音模型和活动记录，但**保留 API Key、设置和日志**；已有备份更稳妥。
-3. 在 Decky 的开发者设置中选择 **Install Plugin from ZIP**，安装上一版 `DeckyDSH.1.0.3.zip`。
-4. 恢复旧版设置（关键步骤；只回滚代码不恢复设置，旧版可能无法识别 v2 的 `provider` 块）：
+3. 在 Decky 的开发者设置中选择 **Install Plugin from ZIP**，安装上一版 `DeckyDSH.1.1.0.zip`（更旧的 `DeckyDSH.1.0.3.zip` 如仍保留也可用）。
+4. 恢复旧版设置（仅当回滚目标不识别 v2 设置时才必须做）：
 
-```bash
-rm -rf "$HOME/homebrew/settings/DeckyDSH"
-mkdir -p "$HOME/homebrew/settings/DeckyDSH"
-cp -a "$BACKUP/settings/." "$HOME/homebrew/settings/DeckyDSH/"
-```
+   - 回滚到 **1.1.0**：1.1.0 与 1.1.1 使用同一套 v2 设置格式（`provider` 块），通常**无需**恢复第 2 节的旧设置备份；回滚后原设置和 Key 仍可用。
+   - 回滚到 **1.0.3 等不识别 v2 设置的旧版**：必须恢复第 2 节备份的旧设置，否则旧版可能读不懂 `provider` 块：
 
-5. 恢复旧版 `.env`（会覆盖升级后新增的 provider Key；如升级后新增了仍想保留的 Key，先手工合并，且不要把内容贴到聊天或日志里）：
+     ```bash
+     rm -rf "$HOME/homebrew/settings/DeckyDSH"
+     mkdir -p "$HOME/homebrew/settings/DeckyDSH"
+     cp -a "$BACKUP/settings/." "$HOME/homebrew/settings/DeckyDSH/"
+     ```
 
-```bash
-mkdir -p "$HOME/homebrew/data/DeckyDSH/dsh"
-install -m 600 "$BACKUP/dsh.env" "$HOME/homebrew/data/DeckyDSH/dsh/.env"
-```
+5. 恢复旧版 `.env`（仅当回滚目标需要旧 Key 布局，或升级后改坏了 Key 时执行；会覆盖升级后新增的 provider Key。如升级后新增了仍想保留的 Key，先手工合并，且不要把内容贴到聊天或日志里）：
+
+   ```bash
+   mkdir -p "$HOME/homebrew/data/DeckyDSH/dsh"
+   install -m 600 "$BACKUP/dsh.env" "$HOME/homebrew/data/DeckyDSH/dsh/.env"
+   ```
 
 6. 打开插件，确认版本、Key 脱敏值和旧模型恢复。若旧版需要重新下载运行时/语音模型，按界面提示操作。
 
@@ -201,7 +215,7 @@ cp -a "$BACKUP/plugin/." "$HOME/homebrew/plugins/DeckyDSH/"
 - 旧 `DEEPSEEK_API_KEY` 无需迁移；它天然对应 DeepSeek 官方预设。
 - 旧模型名不在旧白名单中也会原样保留；`load()` 只读，首次保存后写回 v2。
 - 迁移后的 Key 仍然只存在 `.env`，不会进入 `settings.json`。
-- 回滚到旧版前必须恢复第 2 节的旧设置备份，否则旧版可能读不懂 v2 设置。
+- 回滚到 1.1.0 时设置格式兼容，通常无需恢复备份；回滚到 1.0.3 等不识别 v2 设置的旧版前，必须恢复第 2 节的旧设置备份，否则旧版可能读不懂 v2 设置。
 
 ## 7. 常见问题
 
@@ -240,6 +254,10 @@ cp -a "$BACKUP/plugin/." "$HOME/homebrew/plugins/DeckyDSH/"
 ### 7.7 设置改了但当前会话没变化
 
 设置作用于新会话。在聊天页空闲时按 **Y** 开新会话；切换服务商后尤其不要复用旧会话验证。若仍异常，查看插件 **设置 → 关于** 中的日志（日志已脱敏，不包含 Key）。
+
+### 7.8 首次向导里配置的服务商没有生效
+
+向导和设置页读写同一份设置，向导里保存的服务商与 Key 不需要在设置页重复配置。若聊天里仍像没生效：先按 7.7 在聊天页空闲时按 **Y** 开新会话；再确认向导里点过 **保存服务商设置**（只填了字段没保存，不会生效）；最后到 **设置 → 通用 → 服务商** 核对当前预设、协议、Base URL、模型与 Key 脱敏值是否就是预期的那一组。
 
 ## 8. 文件位置速查
 

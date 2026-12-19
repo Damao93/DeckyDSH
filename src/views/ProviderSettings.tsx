@@ -1,10 +1,11 @@
 import { Dropdown, Focusable, TextField, ToggleField } from "@decky/ui";
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import {
   clearApiKey,
   fetchModels as fetchModelsRpc,
   saveApiKey,
   testConnection as testConnectionRpc,
+  type KeyCheck,
   type ProviderPreset,
   type ProviderProtocol,
   type ProviderSettings as ProviderSettingsState,
@@ -13,13 +14,13 @@ import {
   type SettingsView,
 } from "../utils/backend";
 import { useT } from "../utils/i18n";
-import { PRESET_ORDER, PRESETS, providerDefaults, protocolLabelKey } from "../utils/providers";
+import { PRESET_ORDER, PRESETS, providerDefaults, protocolLabelKey, type PresetInfo } from "../utils/providers";
 import { formatFetchedAt, probeKeyNotice, providerModelOptions, sameProvider, statusText } from "../utils/providerForm";
 import { colors } from "../utils/theme";
 import { Button, SectionTitle } from "./shell";
 
 type T = ReturnType<typeof useT>;
-type Notice = { tone: "ok" | "error"; text: string };
+export type ProviderNotice = { tone: "ok" | "error" | "info"; text: string; scope: "provider" | "key" };
 type Busy = "key" | "clear" | "fetch" | "test" | null;
 
 // bIsPassword alone leaves the key readable on screen; the input type hides it.
@@ -52,22 +53,55 @@ function errorText(error: unknown): string {
   return String(error ?? "");
 }
 
-/**
- * Settings > Service provider: preset, protocol, base URL, key, model list and
- * the vision switch. The provider block is edited as a local draft and saved
- * with one call, because saving it restarts the chat runtime and because a
- * fresh preset has no model until the list is fetched. The key itself is
- * saved separately and is never held outside this component's input state.
- */
-export function ProviderSettings({ t, settings, onChange, onRefresh }: {
+export interface ProviderFormOptions {
   t: T;
   settings: SettingsView;
   onChange: (changes: SettingsChanges) => Promise<Settings | void>;
   onRefresh: () => Promise<void>;
-}) {
+  /** The first-run wizard verifies the key before saving it; settings only saves. */
+  verifyKey?: (value: string) => Promise<KeyCheck>;
+  /** Called after a verified key was saved, so the wizard can advance. */
+  onKeySaved?: () => void | Promise<void>;
+}
+
+export interface ProviderFormState {
+  draft: ProviderSettingsState;
+  setDraft: Dispatch<SetStateAction<ProviderSettingsState>>;
+  key: string;
+  setKey: Dispatch<SetStateAction<string>>;
+  notice: ProviderNotice | null;
+  busy: Busy;
+  saving: boolean;
+  working: boolean;
+  info: PresetInfo;
+  savedPreset: boolean;
+  emptyKeyNotice: "providerKeyEmpty" | "providerKeyOtherProvider" | null;
+  dirty: boolean;
+  keyDescription: string;
+  modelOptions: { data: string; label: string }[];
+  choosePreset: (preset: ProviderPreset) => void;
+  chooseProtocol: (protocol: ProviderProtocol) => void;
+  saveProvider: () => Promise<void>;
+  saveKey: () => Promise<void>;
+  clearKey: () => Promise<void>;
+  fetchModelList: () => Promise<void>;
+  testConnection: () => Promise<void>;
+  clearKeyNotice: () => void;
+}
+
+/**
+ * The provider form logic shared by Settings and the first-run wizard. The
+ * provider block stays a local draft until it is saved; the key is saved
+ * separately, because the backend stores it per provider. The wizard passes
+ * verifyKey/onKeySaved so its key is checked before saving and the step can
+ * advance; Settings keeps its existing save-without-check behavior.
+ */
+export function useProviderForm({
+  t, settings, onChange, onRefresh, verifyKey, onKeySaved,
+}: ProviderFormOptions): ProviderFormState {
   const [draft, setDraft] = useState<ProviderSettingsState>(() => cloneProvider(settings.provider));
   const [key, setKey] = useState("");
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<ProviderNotice | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [saving, setSaving] = useState(false);
 
@@ -99,11 +133,14 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
   const saveProvider = async () => {
     if (working) return;
     const baseUrl = draft.base_url.trim();
-    if (!baseUrl) { setNotice({ tone: "error", text: t("providerBaseUrlRequired") }); return; }
+    if (!baseUrl) { setNotice({ tone: "error", scope: "provider", text: t("providerBaseUrlRequired") }); return; }
     const model = draft.model.trim();
-    if (!model) { setNotice({ tone: "error", text: t("providerModelRequired") }); return; }
+    if (!model) { setNotice({ tone: "error", scope: "provider", text: t("providerModelRequired") }); return; }
     const next: ProviderSettingsState = { ...draft, base_url: baseUrl, model };
-    if (sameProvider(next, settings.provider)) { setNotice({ tone: "ok", text: t("providerSavedOk") }); return; }
+    if (sameProvider(next, settings.provider)) {
+      setNotice({ tone: "ok", scope: "provider", text: t("providerSavedOk") });
+      return;
+    }
     setSaving(true);
     setNotice(null);
     try {
@@ -111,9 +148,9 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
       // The backend normalizes the URL and may clean up the cached list; take
       // its version rather than leaving the draft out of sync.
       if (saved) setDraft(cloneProvider(saved.provider));
-      setNotice({ tone: "ok", text: t("providerSavedOk") });
+      setNotice({ tone: "ok", scope: "provider", text: t("providerSavedOk") });
     } catch (error) {
-      setNotice({ tone: "error", text: t("providerSaveFailed", { detail: errorText(error) }) });
+      setNotice({ tone: "error", scope: "provider", text: t("providerSaveFailed", { detail: errorText(error) }) });
     } finally {
       setSaving(false);
     }
@@ -121,19 +158,35 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
 
   const saveKey = async () => {
     if (working) return;
-    if (!savedPreset) { setNotice({ tone: "error", text: t("providerKeySaveProviderFirst") }); return; }
+    if (!savedPreset) { setNotice({ tone: "error", scope: "key", text: t("providerKeySaveProviderFirst") }); return; }
     const value = key.trim();
-    if (!value) { setNotice({ tone: "error", text: t("providerKeyEmpty") }); return; }
+    if (!value) { setNotice({ tone: "error", scope: "key", text: t("providerKeyEmpty") }); return; }
     setBusy("key");
-    setNotice(null);
+    setNotice(verifyKey ? { tone: "info", scope: "key", text: t("keyChecking") } : null);
     try {
+      if (verifyKey) {
+        let check: KeyCheck;
+        try {
+          check = await verifyKey(value);
+        } catch {
+          check = "network";
+        }
+        if (check !== "ok") {
+          setNotice({
+            tone: "error", scope: "key",
+            text: check === "invalid" ? t("keyInvalid") : t("keyNetwork"),
+          });
+          return;
+        }
+      }
       const ok = await saveApiKey(value);
-      if (!ok) { setNotice({ tone: "error", text: t("providerKeyFailed", { detail: "" }) }); return; }
+      if (!ok) { setNotice({ tone: "error", scope: "key", text: t("providerKeyFailed", { detail: "" }) }); return; }
       setKey("");
       await onRefresh();
-      setNotice({ tone: "ok", text: t("providerKeySavedOk") });
+      setNotice({ tone: "ok", scope: "key", text: t("providerKeySavedOk") });
+      if (verifyKey) await onKeySaved?.();
     } catch (error) {
-      setNotice({ tone: "error", text: t("providerKeyFailed", { detail: errorText(error) }) });
+      setNotice({ tone: "error", scope: "key", text: t("providerKeyFailed", { detail: errorText(error) }) });
     } finally {
       setBusy(null);
     }
@@ -141,17 +194,17 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
 
   const clearKey = async () => {
     if (working) return;
-    if (!savedPreset) { setNotice({ tone: "error", text: t("providerKeySaveProviderFirst") }); return; }
+    if (!savedPreset) { setNotice({ tone: "error", scope: "key", text: t("providerKeySaveProviderFirst") }); return; }
     setBusy("clear");
     setNotice(null);
     try {
       const ok = await clearApiKey();
-      if (!ok) { setNotice({ tone: "error", text: t("providerKeyFailed", { detail: "" }) }); return; }
+      if (!ok) { setNotice({ tone: "error", scope: "key", text: t("providerKeyFailed", { detail: "" }) }); return; }
       setKey("");
       await onRefresh();
-      setNotice({ tone: "ok", text: t("providerKeyCleared") });
+      setNotice({ tone: "ok", scope: "key", text: t("providerKeyCleared") });
     } catch (error) {
-      setNotice({ tone: "error", text: t("providerKeyFailed", { detail: errorText(error) }) });
+      setNotice({ tone: "error", scope: "key", text: t("providerKeyFailed", { detail: errorText(error) }) });
     } finally {
       setBusy(null);
     }
@@ -160,15 +213,15 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
   const fetchModelList = async () => {
     if (working) return;
     const baseUrl = draft.base_url.trim();
-    if (!baseUrl) { setNotice({ tone: "error", text: t("providerBaseUrlRequired") }); return; }
+    if (!baseUrl) { setNotice({ tone: "error", scope: "provider", text: t("providerBaseUrlRequired") }); return; }
     const value = key.trim();
-    if (!value && emptyKeyNotice) { setNotice({ tone: "error", text: t(emptyKeyNotice) }); return; }
+    if (!value && emptyKeyNotice) { setNotice({ tone: "error", scope: "provider", text: t(emptyKeyNotice) }); return; }
     setBusy("fetch");
     setNotice(null);
     try {
       const result = await fetchModelsRpc(draft.protocol, baseUrl, value);
       if (result.status !== "ok") {
-        setNotice({ tone: "error", text: result.message || statusText(t, result.status) });
+        setNotice({ tone: "error", scope: "provider", text: result.message || statusText(t, result.status) });
         return;
       }
       const models = result.models;
@@ -178,9 +231,9 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
         models_fetched_at: new Date().toISOString(),
         model: prev.model.trim() ? prev.model : (models[0]?.id ?? ""),
       }));
-      setNotice({ tone: "ok", text: result.message || t("providerModelsCount", { count: String(models.length) }) });
+      setNotice({ tone: "ok", scope: "provider", text: result.message || t("providerModelsCount", { count: String(models.length) }) });
     } catch (error) {
-      setNotice({ tone: "error", text: t("providerRequestFailed", { detail: errorText(error) }) });
+      setNotice({ tone: "error", scope: "provider", text: t("providerRequestFailed", { detail: errorText(error) }) });
     } finally {
       setBusy(null);
     }
@@ -189,9 +242,9 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
   const testConnection = async () => {
     if (working) return;
     const baseUrl = draft.base_url.trim();
-    if (!baseUrl) { setNotice({ tone: "error", text: t("providerBaseUrlRequired") }); return; }
+    if (!baseUrl) { setNotice({ tone: "error", scope: "provider", text: t("providerBaseUrlRequired") }); return; }
     const value = key.trim();
-    if (!value && emptyKeyNotice) { setNotice({ tone: "error", text: t(emptyKeyNotice) }); return; }
+    if (!value && emptyKeyNotice) { setNotice({ tone: "error", scope: "provider", text: t(emptyKeyNotice) }); return; }
     setBusy("test");
     setNotice(null);
     try {
@@ -201,13 +254,41 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
           ? t("providerTestOkCount", { count: String(result.model_count) })
           : t("providerTestOk"))
         : statusText(t, result.status);
-      setNotice({ tone: result.status === "ok" ? "ok" : "error", text: result.message || fallback });
+      setNotice({ tone: result.status === "ok" ? "ok" : "error", scope: "provider", text: result.message || fallback });
     } catch (error) {
-      setNotice({ tone: "error", text: t("providerRequestFailed", { detail: errorText(error) }) });
+      setNotice({ tone: "error", scope: "provider", text: t("providerRequestFailed", { detail: errorText(error) }) });
     } finally {
       setBusy(null);
     }
   };
+
+  const clearKeyNotice = () => setNotice(prev => (prev?.scope === "key" ? null : prev));
+
+  return {
+    draft, setDraft, key, setKey, notice, busy, saving, working, info, savedPreset,
+    emptyKeyNotice, dirty, keyDescription, modelOptions, choosePreset, chooseProtocol,
+    saveProvider, saveKey, clearKey, fetchModelList, testConnection, clearKeyNotice,
+  };
+}
+
+/**
+ * Settings > Service provider: preset, protocol, base URL, key, model list and
+ * the vision switch. The provider block is edited as a local draft and saved
+ * with one call, because saving it restarts the chat runtime and because a
+ * fresh preset has no model until the list is fetched. The key itself is
+ * saved separately and is never held outside this component's input state.
+ */
+export function ProviderSettings({ t, settings, onChange, onRefresh }: {
+  t: T;
+  settings: SettingsView;
+  onChange: (changes: SettingsChanges) => Promise<Settings | void>;
+  onRefresh: () => Promise<void>;
+}) {
+  const {
+    draft, setDraft, key, setKey, notice, busy, saving, working, info, savedPreset, dirty,
+    keyDescription, modelOptions, choosePreset, chooseProtocol, saveProvider, saveKey, clearKey,
+    fetchModelList, testConnection,
+  } = useProviderForm({ t, settings, onChange, onRefresh });
 
   return (
     <Focusable flow-children="column" style={stackStyle}>
@@ -328,7 +409,7 @@ export function ProviderSettings({ t, settings, onChange, onRefresh }: {
           </Focusable>
 
           {notice && (
-            <div role="status" style={{ ...hintStyle, fontSize: 13, color: notice.tone === "ok" ? colors.success : colors.danger }}>
+            <div role="status" style={{ ...hintStyle, fontSize: 13, color: notice.tone === "ok" ? colors.success : notice.tone === "error" ? colors.danger : colors.muted }}>
               {notice.text}
             </div>
           )}

@@ -1,14 +1,21 @@
-import { DialogButton, Focusable, Navigation, TextField, ToggleField } from "@decky/ui";
+import { DialogButton, Dropdown, Focusable, Navigation, TextField, ToggleField } from "@decky/ui";
 import { CSSProperties, ReactNode, useEffect, useRef, useState } from "react";
 import {
-  cancelInstall, checkApiKey, getInstallState, getSettings, getStatus, InstallState, KeyCheck, Permission,
-  RuntimeStatus, saveApiKey, saveSettings, Settings, startInstall, voiceInstallCancel, voiceInstallStart, voiceInstallState,
+  cancelInstall, checkApiKey, getInstallState, getSettings, getStatus, InstallState, Permission,
+  ProviderPreset, ProviderProtocol, RuntimeStatus, saveSettings, Settings, SettingsChanges, SettingsView, startInstall, voiceInstallCancel,
+  voiceInstallStart, voiceInstallState,
   keyHandoffStart, keyHandoffState, KeyHandoffState, keyHandoffStop,
 } from "../utils/backend";
 import { megabytes } from "../utils/format";
 import { getLanguage, PLUGIN_NAME, useT } from "../utils/i18n";
+import {
+  PRESET_ORDER, PRESETS, keyStepHeaderButtons, protocolLabelKey, providerKeyEntryVisible, providerKeyInputVisible,
+  providerKeyReady,
+} from "../utils/providers";
+import { formatFetchedAt, providerHandoffKey } from "../utils/providerForm";
 import { takeSetupStartOver } from "../utils/routes";
 import QrCode from "./QrCode";
+import { useProviderForm } from "./ProviderSettings";
 import { buttonStyle, colors, FOCUS_CSS, FOOTER, mono, STATUS_BAR } from "../utils/theme";
 import {
   BanIcon, CheckIcon, ChipIcon, DownloadIcon, FlagIcon, FolderIcon, GlobeIcon, HandIcon, KeyIcon, LockIcon, MicIcon,
@@ -36,42 +43,64 @@ function stepAfterKey(status: RuntimeStatus): Step {
   return voiceReady(status) ? "safety" : "voice";
 }
 
-function firstStep(status: RuntimeStatus): Step {
-  return status.has_api_key ? stepAfterKey(status) : "key";
+function firstStep(status: RuntimeStatus, settings: SettingsView): Step {
+  return providerKeyReady(settings.provider, status.has_api_key) ? stepAfterKey(status) : "key";
 }
 
 /** The full-screen first-run wizard: API key, runtime, speech recognition, approval defaults. */
 export default function SetupPage() {
   const t = useT();
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
+  const [settings, setSettings] = useState<SettingsView | null>(null);
   const [step, setStep] = useState<Step>("key");
   // Settings' "first-time setup" button starts at the key even when everything is done.
   const [startOver] = useState(takeSetupStartOver);
 
   const refresh = async (advance: boolean) => {
-    const next = await getStatus();
+    const [next, nextSettings] = await Promise.all([getStatus(), getSettings()]);
     setStatus(next);
-    if (advance) setStep(startOver ? "key" : firstStep(next));
+    setSettings(nextSettings);
+    if (advance) setStep(startOver ? "key" : firstStep(next, nextSettings));
     return next;
   };
   useEffect(() => { void refresh(true); }, []);
+
+  const change = async (changes: SettingsChanges) => {
+    const saved = await saveSettings(changes);
+    if (changes.provider) {
+      try {
+        setSettings(await getSettings());
+      } catch {
+        // Keep the saved provider if the follow-up read fails; the next refresh
+        // will replace it with the backend's canonical view.
+        setSettings(prev => prev ? { ...prev, ...saved } : prev);
+      }
+    }
+    return saved;
+  };
+
+  const refreshSettings = async () => {
+    const [next, nextSettings] = await Promise.all([getStatus(), getSettings()]);
+    setStatus(next);
+    setSettings(nextSettings);
+  };
 
   return <div style={{
     height: "100%", boxSizing: "border-box", paddingTop: STATUS_BAR, display: "flex",
     background: "linear-gradient(180deg, #0e141b 0%, #151c24 100%)", color: colors.text,
   }}>
     <style>{FOCUS_CSS}</style>
-    <StepList t={t} step={step} status={status} onSelect={setStep} />
+    <StepList t={t} step={step} status={status} settings={settings} onSelect={setStep} />
     <div style={{ flex: 1, minWidth: 0, padding: `26px 36px ${FOOTER + 16}px`, display: "flex", flexDirection: "column", gap: 14, overflowY: "auto" }}>
-      {!status ? <div>{t("checking")}</div>
-        : step === "key" ? <KeyStep t={t} hasKey={status.has_api_key}
+      {!status || !settings ? <div>{t("checking")}</div>
+        : step === "key" ? <KeyStep t={t} settings={settings} onChange={change} onRefresh={refreshSettings}
           onNext={async () => setStep(stepAfterKey(await refresh(false)))} />
         : step === "download" ? <DownloadStep t={t} status={status} onBack={() => setStep("key")}
           onDone={async () => { await refresh(false); setStep("voice"); }} />
         : step === "voice" ? <VoiceStep t={t} status={status} onBack={() => setStep("download")}
           onDone={async () => { await refresh(false); setStep("safety"); }} />
         : step === "safety" ? <SafetyStep t={t} onBack={() => setStep("voice")} onNext={() => setStep("done")} />
-        : <DoneStep t={t} status={status} />}
+        : <DoneStep t={t} status={status} settings={settings} />}
     </div>
   </div>;
 }
@@ -80,11 +109,14 @@ export default function SetupPage() {
  * The steps on the left. Once setup is complete every step can be opened again from
  * here; before that, the finished steps and the first unfinished one can.
  */
-function StepList({ t, step, status, onSelect }: { t: T; step: Step; status: RuntimeStatus | null; onSelect: (step: Step) => void }) {
+function StepList({ t, step, status, settings, onSelect }: {
+  t: T; step: Step; status: RuntimeStatus | null; settings: SettingsView | null; onSelect: (step: Step) => void;
+}) {
   const labels: Record<Step, string> = { key: t("stepKey"), download: t("stepDownload"), voice: t("stepVoice"), safety: t("stepSafety"), done: t("stepDone") };
   const current = STEPS.indexOf(step);
-  const complete = !!status && status.has_api_key && status.installed && voiceReady(status);
-  const reachable = status ? (complete ? STEPS.length - 1 : STEPS.indexOf(firstStep(status))) : -1;
+  const keyReady = !!status && !!settings && providerKeyReady(settings.provider, status.has_api_key);
+  const complete = keyReady && !!status && status.installed && voiceReady(status);
+  const reachable = status && settings ? (complete ? STEPS.length - 1 : STEPS.indexOf(firstStep(status, settings))) : -1;
   return <div style={{ width: 296, flexShrink: 0, background: "rgba(0,0,0,.18)", paddingTop: 22 }}>
     <div style={{ padding: "0 32px", fontSize: 14, color: colors.muted }}>{PLUGIN_NAME}</div>
     <div style={{ padding: "0 32px", marginTop: 4, fontSize: 24, fontWeight: 700 }}>{t("setupPageTitle")}</div>
@@ -93,7 +125,7 @@ function StepList({ t, step, status, onSelect }: { t: T; step: Step; status: Run
       {STEPS.map((id, index) => {
         const active = index === current;
         // A skipped key step is not done; the runtime and key are checked, not assumed.
-        const done = id === "download" ? !!status?.installed : id === "key" ? !!status?.has_api_key
+        const done = id === "download" ? !!status?.installed : id === "key" ? keyReady
           : id === "voice" ? !!status && voiceReady(status) : complete ? id === "safety" || step === "done" : index < current;
         const open = index <= reachable;
         const StepIcon = STEP_ICONS[id];
@@ -129,6 +161,15 @@ function useFinished(running: boolean, phase: string | undefined, onDone: () => 
 const h1: CSSProperties = { margin: 0, fontSize: 28, fontWeight: 700 };
 const lead: CSSProperties = { margin: 0, color: colors.muted, maxWidth: 820 };
 const rowStyle: CSSProperties = { minHeight: 48, background: colors.row, padding: "6px 18px", display: "flex", alignItems: "center", gap: 12 };
+const providerBox: CSSProperties = {
+  maxWidth: 900, boxSizing: "border-box", background: colors.card, border: "1px solid rgba(124,196,255,.25)",
+  borderRadius: 4, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12,
+};
+const providerGrid: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 };
+const fieldStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 4 };
+const fieldLabel: CSSProperties = { fontSize: 14, color: colors.muted };
+const hintStyle: CSSProperties = { fontSize: 14, color: colors.muted };
+const buttonRow: CSSProperties = { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" };
 
 function Row({ icon, label, value, color, desc }: { icon?: ReactNode; label: string; value?: ReactNode; color?: string; desc?: string }) {
   return <div style={rowStyle}>
@@ -280,35 +321,220 @@ function VoiceStep({ t, status, onBack, onDone }: { t: T; status: RuntimeStatus;
 
 function capitalize(text: string) { return text.charAt(0).toUpperCase() + text.slice(1); }
 
-function KeyStep({ t, hasKey, onNext }: { t: T; hasKey: boolean; onNext: () => void }) {
-  const [key, setKey] = useState("");
-  const [result, setResult] = useState<KeyCheck | "checking" | null>(null);
+function KeyStep({ t, settings, onChange, onRefresh, onNext }: {
+  t: T;
+  settings: SettingsView;
+  onChange: (changes: SettingsChanges) => Promise<Settings | void>;
+  onRefresh: () => Promise<void>;
+  onNext: () => void;
+}) {
+  const {
+    draft, setDraft, key, setKey, notice, busy, saving, working, info, dirty, keyDescription,
+    modelOptions, choosePreset, chooseProtocol, saveProvider, saveKey, fetchModelList,
+    testConnection, clearKeyNotice,
+  } = useProviderForm({
+    t, settings, onChange, onRefresh, verifyKey: checkApiKey,
+    onKeySaved: () => {
+      // A custom relay can keep working without a key, so saving one there
+      // refreshes the step and shows the masked hint instead of advancing.
+      if (!PRESETS[settings.provider.preset].keyOptional) onNext();
+    },
+  });
 
-  const submit = async () => {
-    setResult("checking");
-    const check = await checkApiKey(key);
-    setResult(check);
-    if (check === "ok" && await saveApiKey(key)) onNext();
-  };
-  const message = result === "checking" ? t("keyChecking") : result === "ok" ? t("keyOk")
-    : result === "invalid" ? t("keyInvalid") : result === "network" ? t("keyNetwork") : hasKey ? t("keySaved") : t("keyWhere");
-  const color = result === "ok" ? colors.success : result === "invalid" || result === "network" ? colors.danger : colors.muted;
+  const [keyExpanded, setKeyExpanded] = useState(false);
+  const [handoffDoneKey, setHandoffDoneKey] = useState<string | null>(null);
+  const handoffKey = providerHandoffKey(settings.provider);
+  // Switching presets closes the optional custom key area again.
+  useEffect(() => { setKeyExpanded(false); }, [draft.preset]);
+  // A new saved provider starts with a fresh handoff QR.
+  useEffect(() => { setHandoffDoneKey(null); }, [handoffKey]);
+
+  // The QR code and key handling belong to the provider that is actually saved.
+  // A draft switch has not reached the backend yet, so it must not show a QR
+  // code or save a key for the previous provider. The manual field is available
+  // earlier only so "Get models" can authenticate against the provider being
+  // edited. Unsaved edits only disable the save button and hide the QR code;
+  // whether the key is optional is a property of the saved preset alone.
+  const keyOptional = PRESETS[settings.provider.preset].keyOptional;
+  const headerButtons = keyStepHeaderButtons(settings.provider, keyExpanded);
+  const saveKeyDisabled = dirty || !key.trim() || working;
+  const keyEntryVisible = providerKeyEntryVisible(settings.provider, dirty, keyExpanded);
+  const keyInputVisible = providerKeyInputVisible(draft, keyExpanded);
+  const providerNotice = notice?.scope === "provider" ? notice : null;
+  const keyNotice = notice?.scope === "key" ? notice : null;
+  const providerColor = providerNotice?.tone === "ok" ? colors.success
+    : providerNotice?.tone === "error" ? colors.danger : colors.muted;
+  const keyColor = keyNotice?.tone === "ok" ? colors.success
+    : keyNotice?.tone === "error" ? colors.danger : colors.muted;
+  const keyMessage = keyNotice?.text ?? (settings.has_api_key ? t("keySaved") : t("keyWhere"));
 
   return <>
     <Header icon={<KeyIcon size={24} />} title={t("keyTitle")}>
-      <Button primary disabled={!key.trim() || result === "checking"} onClick={() => { void submit(); }}>{t("keyCheck")}</Button>
-      <Button onClick={onNext}>{t("keyLater")}</Button>
+      {headerButtons.primary === "next"
+        ? <Button primary onClick={onNext}>{t("next")}</Button>
+        : <Button primary disabled={saveKeyDisabled} onClick={() => { void saveKey(); }}>
+          {busy === "key" ? t("keyChecking")
+            : headerButtons.primary === "check" ? t("keyCheck") : t("providerKeySave")}
+        </Button>}
+      {headerButtons.showNext && <Button onClick={onNext}>{t("next")}</Button>}
+      {headerButtons.showLater && <Button onClick={onNext}>{t("keyLater")}</Button>}
     </Header>
     <p style={lead}>{t("keyBody")}</p>
-    <PhoneHandoff t={t} onSaved={onNext} />
-    <div className="dsh-key-field" style={{ maxWidth: 900, display: "flex", flexDirection: "column", gap: 6 }}>
-      {/* Steam's field adds a bottom margin that leaves a gap above the message. */}
-      <style>{".dsh-key-field .DialogInputLabelGroup { margin-bottom: 0 !important; }"}</style>
-      <div style={{ margin: "4px 0 0 4px", fontSize: 14, color: colors.muted }}>{t("keyManual")}</div>
-      <TextField label={t("keyLabel")} bIsPassword spellCheck={false} {...PASSWORD} value={key} onChange={event => { setKey(event.currentTarget.value); setResult(null); }} />
-      <div style={{ fontSize: 15, color }}>{message}</div>
-    </div>
-      </>;
+
+    <div style={{ fontSize: 18, fontWeight: 700 }}>{t("sectionProvider")}</div>
+    <Focusable flow-children="column" style={providerBox}>
+      <div style={providerGrid}>
+        <div style={fieldStyle}>
+          <div style={fieldLabel}>{t("providerPreset")}</div>
+          <Dropdown
+            menuLabel={t("providerPreset")}
+            rgOptions={PRESET_ORDER.map(preset => ({ data: preset, label: t(PRESETS[preset].labelKey) }))}
+            selectedOption={draft.preset}
+            onChange={option => choosePreset(option.data as ProviderPreset)}
+          />
+        </div>
+        <div style={fieldStyle}>
+          <div style={fieldLabel}>{t("providerProtocol")}</div>
+          <Dropdown
+            menuLabel={t("providerProtocol")}
+            rgOptions={info.protocols.map(protocol => ({ data: protocol, label: t(protocolLabelKey(protocol)) }))}
+            selectedOption={draft.protocol}
+            disabled={info.protocols.length <= 1}
+            onChange={option => chooseProtocol(option.data as ProviderProtocol)}
+          />
+        </div>
+      </div>
+
+      <TextField
+        label={t("providerBaseUrl")}
+        value={draft.base_url}
+        disabled={info.fixedBaseUrl}
+        spellCheck={false}
+        description={info.fixedBaseUrl ? t("providerBaseUrlFixed") : undefined}
+        onChange={event => setDraft(prev => ({ ...prev, base_url: event.target.value }))}
+      />
+
+      <div style={fieldStyle}>
+        <div style={fieldLabel}>{t("providerModel")}</div>
+        <Focusable flow-children="row" style={buttonRow}>
+          <Button onClick={() => { void fetchModelList(); }} disabled={working}>
+            {busy === "fetch" ? t("providerFetching") : t("providerFetchModels")}
+          </Button>
+          <span style={hintStyle}>
+            {draft.models.length > 0
+              ? t("providerModelsCount", { count: String(draft.models.length) })
+              : t("providerModelsEmpty")}
+          </span>
+        </Focusable>
+        {draft.models.length > 0 && (
+          <Dropdown
+            menuLabel={t("providerModel")}
+            rgOptions={modelOptions}
+            selectedOption={draft.model}
+            onChange={option => setDraft(prev => ({ ...prev, model: String(option.data) }))}
+          />
+        )}
+        <TextField
+          label={t("providerModelManual")}
+          value={draft.model}
+          spellCheck={false}
+          onChange={event => setDraft(prev => ({ ...prev, model: event.target.value }))}
+        />
+        {draft.models_fetched_at && (
+          <div style={hintStyle}>{t("providerFetchedAt", { time: formatFetchedAt(draft.models_fetched_at) })}</div>
+        )}
+        <Focusable flow-children="row" style={buttonRow}>
+          <Button onClick={() => { void testConnection(); }} disabled={working}>
+            {busy === "test" ? t("providerTesting") : t("providerTestConnection")}
+          </Button>
+        </Focusable>
+      </div>
+
+      <ToggleField
+        label={t("providerVision")}
+        description={t("providerVisionDesc")}
+        checked={draft.vision_enabled}
+        bottomSeparator="none"
+        onChange={checked => setDraft(prev => ({ ...prev, vision_enabled: checked }))}
+      />
+      {draft.preset === "deepseek" && !draft.vision_enabled && (
+        <div style={hintStyle}>{t("providerVisionDeepseekNote")}</div>
+      )}
+
+      <Focusable flow-children="row" style={buttonRow}>
+        <Button onClick={() => { void saveProvider(); }} disabled={working}>
+          {saving ? t("providerKeySaving") : t("providerSave")}
+        </Button>
+        {dirty && <span style={hintStyle}>{t("providerUnsaved")}</span>}
+      </Focusable>
+      {providerNotice && <div role="status" style={{ ...hintStyle, color: providerColor }}>{providerNotice.text}</div>}
+    </Focusable>
+
+    {keyInputVisible
+      ? <>
+          {keyEntryVisible && handoffDoneKey !== handoffKey && (
+            <PhoneHandoff
+              key={handoffKey}
+              t={t}
+              onSaved={() => {
+                if (keyOptional) {
+                  setHandoffDoneKey(handoffKey);
+                  void onRefresh();
+                } else {
+                  onNext();
+                }
+              }}
+            />
+          )}
+          <div className="dsh-key-field" style={{ maxWidth: 900, display: "flex", flexDirection: "column", gap: 6 }}>
+            {/* Steam's field adds a bottom margin that leaves a gap above the message. */}
+            <style>{".dsh-key-field .DialogInputLabelGroup { margin-bottom: 0 !important; }"}</style>
+            <div style={{ margin: "4px 0 0 4px", fontSize: 14, color: colors.muted }}>
+              {keyEntryVisible ? t("keyManual") : t("providerKeyFetchFirst")}
+            </div>
+            <TextField
+              label={t("keyLabel")}
+              bIsPassword
+              spellCheck={false}
+              {...PASSWORD}
+              value={key}
+              placeholder={t("providerKeyPlaceholder")}
+              description={keyDescription}
+              onChange={event => { setKey(event.currentTarget.value); clearKeyNotice(); }}
+            />
+            {keyEntryVisible
+              ? <>
+                  <div style={{ fontSize: 15, color: keyColor }}>{keyMessage}</div>
+                  {settings.has_api_key && (
+                    <div style={{ fontSize: 14, color: colors.muted }}>
+                      {t("providerKeySaved", { masked: settings.api_key_masked })}
+                    </div>
+                  )}
+                </>
+              : null}
+          </div>
+          {info.keyOptional && info.keyConfigurable && (
+            <Focusable flow-children="row" style={buttonRow}>
+              <Button onClick={() => setKeyExpanded(false)}>{t("keyOptionalHide")}</Button>
+            </Focusable>
+          )}
+        </>
+      : keyOptional
+        ? <>
+            <div style={{ ...providerBox, flexDirection: "row", alignItems: "center", color: colors.success }}>
+              <CheckIcon size={20} />
+              <span style={{ color: colors.text }}>
+                {info.keyConfigurable ? t("keyCustomOptionalNote") : t("keyOptionalNote")}
+              </span>
+            </div>
+            {info.keyConfigurable && (
+              <Focusable flow-children="row" style={buttonRow}>
+                <Button onClick={() => setKeyExpanded(true)}>{t("keyOptionalShow")}</Button>
+              </Focusable>
+            )}
+          </>
+        : <div style={{ ...hintStyle, maxWidth: 900 }}>{t("providerKeySaveProviderFirst")}</div>}
+  </>;
 }
 
 const HANDOFF_POLL_MS = 1000;
@@ -403,16 +629,22 @@ function SafetyStep({ t, onBack, onNext }: { t: T; onBack: () => void; onNext: (
       </>;
 }
 
-function DoneStep({ t, status }: { t: T; status: RuntimeStatus }) {
+function DoneStep({ t, status, settings }: { t: T; status: RuntimeStatus; settings: SettingsView }) {
   const [values, setValues] = useState<Settings | null>(null);
   useEffect(() => { void getSettings().then(setValues); }, []);
   const full = values?.default_permission === "danger-full-access";
+  const provider = PRESETS[settings.provider.preset];
+  const keyOptional = provider.keyOptional;
+  const keyReady = providerKeyReady(settings.provider, status.has_api_key);
   return <>
     <Header icon={<FlagIcon size={24} />} title={t("doneTitle")}>
       <Button primary onClick={() => Navigation.NavigateBack()}>{t("finish")}</Button>
     </Header>
     <div style={{ maxWidth: 900, display: "flex", flexDirection: "column", gap: 2 }}>
-      <Row icon={<KeyIcon size={18} />} label={t("doneKey")} value={status.has_api_key ? t("saved") : t("notSet")} color={status.has_api_key ? colors.success : colors.warning} />
+      <Row icon={<GlobeIcon size={18} />} label={t("doneProvider")} value={t(provider.labelKey)} />
+      <Row icon={<KeyIcon size={18} />} label={t("doneKey")}
+        value={status.has_api_key ? t("saved") : keyOptional ? t("doneKeyNotNeeded") : t("notSet")}
+        color={keyReady ? colors.success : colors.warning} />
       <Row icon={<PackageIcon size={18} />} label={t("doneRuntime")} value={status.installed ? `${status.dsh}` : t("notSet")} color={status.installed ? colors.success : colors.warning} />
       {status.voice_supported && <Row icon={<MicIcon size={18} />} label={t("settingVoice")} value={status.voice_installed ? t("phaseDone") : t("notSet")} color={status.voice_installed ? colors.success : colors.warning} />}
       {values && <Row icon={full ? <BanIcon size={18} /> : <HandIcon size={18} />} label={t("donePermission")} value={full ? t("permissionFull") : t("permissionAsk")} color={full ? colors.warning : colors.soft} />}

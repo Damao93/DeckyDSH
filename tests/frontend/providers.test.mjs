@@ -3,9 +3,12 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { en, zhCN, zhTW } from "../../src/utils/locales.ts";
 import {
-  formatFetchedAt, probeKeyNotice, providerModelOptions, sameProvider, savedKeyUsable, statusText,
+  formatFetchedAt, probeKeyNotice, providerHandoffKey, providerModelOptions, sameProvider, savedKeyUsable, statusText,
 } from "../../src/utils/providerForm.ts";
-import { PRESETS, PRESET_ORDER, PROTOCOL_ORDER, modelIds, providerDefaults, protocolLabelKey } from "../../src/utils/providers.ts";
+import {
+  PRESETS, PRESET_ORDER, PROTOCOL_ORDER, keyStepHeaderButtons, modelIds, providerDefaults, providerKeyEntryVisible,
+  providerKeyInputVisible, providerKeyReady, protocolLabelKey,
+} from "../../src/utils/providers.ts";
 
 const provider = (overrides = {}) => ({
   preset: "deepseek", protocol: "openai-completions", base_url: "https://api.deepseek.com",
@@ -33,7 +36,10 @@ test("presets carry the agreed defaults", () => {
   assert.deepEqual(PRESETS.custom.protocols, PROTOCOL_ORDER);
   assert.equal(PRESETS.custom.baseUrl, "");
   assert.equal(PRESETS.custom.keyOptional, true);
+  assert.equal(PRESETS.custom.keyConfigurable, true);
   assert.equal(PRESETS.ollama.keyOptional, true);
+  assert.equal(PRESETS.ollama.keyConfigurable, false);
+  assert.equal(PRESETS.deepseek.keyConfigurable, true);
   assert.equal(PRESETS.openai.fixedBaseUrl, false);
 });
 
@@ -72,7 +78,7 @@ test("all three catalogs define the same keys and placeholders", () => {
 test("the provider page has its own wording in every language", () => {
   const keys = [
     "providerPreset", "providerProtocol", "providerBaseUrl", "providerApiKey", "providerKeySaved", "providerKeyNone",
-    "providerKeySaveProviderFirst", "providerKeyOtherProvider", "providerFetchModels", "providerModel", "providerModelManual",
+    "providerKeySaveProviderFirst", "providerKeyFetchFirst", "providerKeyOtherProvider", "providerFetchModels", "providerModel", "providerModelManual",
     "providerTestConnection",
     "providerTestOkCount", "providerVision", "providerVisionDeepseekNote", "providerSave", "providerSavedOk",
     "providerUnsaved", "providerStatusOk", "providerStatusInvalid", "providerStatusUnsupported", "providerStatusNetwork",
@@ -177,4 +183,142 @@ test("the settings page keeps the key masked and uses the bridge RPCs", () => {
   ]) {
     assert.match(source, new RegExp(`t\\("${key}"\\)`), key);
   }
+});
+
+test("a saved provider is ready with a key or when its preset needs none", () => {
+  assert.equal(providerKeyReady(provider(), false), false);
+  assert.equal(providerKeyReady(provider(), true), true);
+  assert.equal(providerKeyReady(provider({ preset: "openai", base_url: "https://api.openai.com/v1" }), false), false);
+  assert.equal(providerKeyReady(provider({ preset: "openai", base_url: "https://api.openai.com/v1" }), true), true);
+  assert.equal(providerKeyReady(provider({ preset: "ollama", base_url: "http://127.0.0.1:11434/v1" }), false), true);
+  assert.equal(providerKeyReady(provider({ preset: "custom", base_url: "https://relay.example/v1" }), false), true);
+});
+
+test("the key handoff is tied to every saved provider field it validates against", () => {
+  const saved = provider();
+  assert.equal(providerHandoffKey(saved), providerHandoffKey(provider()));
+  assert.notEqual(providerHandoffKey(saved), providerHandoffKey(provider({ preset: "openai", base_url: "https://api.openai.com/v1" })));
+  assert.notEqual(providerHandoffKey(saved), providerHandoffKey(provider({ protocol: "openai-responses" })));
+  assert.notEqual(providerHandoffKey(saved), providerHandoffKey(provider({ base_url: "https://relay.example/v1" })));
+  assert.notEqual(providerHandoffKey(saved), providerHandoffKey(provider({ model: "deepseek-v4-pro" })));
+});
+
+test("the QR stays hidden for a draft or keyless preset; a keyed draft can still enter a key to fetch models", () => {
+  assert.equal(providerKeyEntryVisible(provider(), false), true);
+  assert.equal(providerKeyEntryVisible(provider({ preset: "openai", base_url: "https://api.openai.com/v1" }), false), true);
+  // An unsaved draft still belongs to the previous saved provider.
+  assert.equal(providerKeyEntryVisible(provider(), true), false);
+  assert.equal(providerKeyEntryVisible(provider({ preset: "openai", base_url: "https://api.openai.com/v1" }), true), false);
+  // Local and custom endpoints are allowed to run without a key.
+  assert.equal(providerKeyEntryVisible(provider({ preset: "ollama", base_url: "http://127.0.0.1:11434/v1" }), false), false);
+  assert.equal(providerKeyEntryVisible(provider({ preset: "custom", base_url: "https://relay.example/v1" }), false), false);
+  // A keyed draft needs its own key to fetch models before the provider is saved.
+  assert.equal(providerKeyInputVisible(provider()), true);
+  assert.equal(providerKeyInputVisible(provider({ preset: "openai", base_url: "https://api.openai.com/v1" })), true);
+  assert.equal(providerKeyInputVisible(provider({ preset: "ollama", base_url: "http://127.0.0.1:11434/v1" })), false);
+  assert.equal(providerKeyInputVisible(provider({ preset: "custom", base_url: "https://relay.example/v1" })), false);
+});
+
+test("custom exposes an optional key area on demand; Ollama never does", () => {
+  const custom = provider({ preset: "custom", base_url: "https://relay.example/v1" });
+  const ollama = provider({ preset: "ollama", base_url: "http://127.0.0.1:11434/v1" });
+  // Custom is keyless by default and only shows key controls after expanding.
+  assert.equal(providerKeyEntryVisible(custom, false), false);
+  assert.equal(providerKeyEntryVisible(custom, false, true), true);
+  assert.equal(providerKeyEntryVisible(custom, true, true), false);
+  assert.equal(providerKeyInputVisible(custom), false);
+  assert.equal(providerKeyInputVisible(custom, true), true);
+  // Ollama stays strictly keyless even when the flag is passed.
+  assert.equal(providerKeyEntryVisible(ollama, false, true), false);
+  assert.equal(providerKeyInputVisible(ollama, true), false);
+  // Required-key presets keep their existing behavior with or without the flag.
+  assert.equal(providerKeyEntryVisible(provider(), false), true);
+  assert.equal(providerKeyEntryVisible(provider(), false, false), true);
+  assert.equal(providerKeyInputVisible(provider()), true);
+  assert.equal(providerKeyInputVisible(provider(), false), true);
+});
+
+test("the wizard and quick access panel use the saved provider, not a draft, for readiness", () => {
+  const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../../src/views/Panel.tsx", import.meta.url), "utf8");
+  for (const source of [setup, panel]) {
+    assert.match(source, /providerKeyReady\(settings\.provider, status\.has_api_key\)/);
+    assert.doesNotMatch(source, /providerKeyReady\(draft/);
+  }
+  assert.match(panel, /Promise\.all\(\[getStatus\(\), getSettings\(\)\]\)/);
+  assert.match(setup, /useProviderForm\(\{/);
+  assert.match(setup, /verifyKey: checkApiKey/);
+  assert.match(setup, /providerKeyEntryVisible\(settings\.provider, dirty, keyExpanded\)/);
+  assert.match(setup, /providerKeyInputVisible\(draft, keyExpanded\)/);
+  assert.match(setup, /providerKeyFetchFirst/);
+  assert.match(setup, /<PhoneHandoff\s+key=\{handoffKey\}/);
+  assert.match(setup, /keyOptionalNote/);
+  assert.match(setup, /doneKeyNotNeeded/);
+});
+
+test("the custom key area is opt-in, keeps the masked hint, and does not auto-advance", () => {
+  const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  assert.match(setup, /keyCustomOptionalNote/);
+  assert.match(setup, /keyOptionalShow/);
+  assert.match(setup, /keyOptionalHide/);
+  assert.match(setup, /keyConfigurable/);
+  // Saving a key for a keyless preset stays on the step; keyed presets still advance.
+  assert.match(setup, /if \(!PRESETS\[settings\.provider\.preset\]\.keyOptional\) onNext\(\)/);
+  // The masked value comes from get_settings, never from the key input.
+  assert.match(setup, /providerKeySaved", \{ masked: settings\.api_key_masked \}/);
+  assert.doesNotMatch(setup, /masked: key/);
+  // Only the custom preset gets an expand button; Ollama is filtered by keyConfigurable.
+  assert.match(setup, /info\.keyConfigurable && \(/);
+});
+
+test("the first-run key step no longer names DeepSeek as the only provider", () => {
+  const keys = [
+    "setupBody", "keyTitle", "keyBody", "keyWhere", "phoneTitle", "phoneBody",
+    "keyInvalid", "keyNetwork", "keyOptionalNote", "safetyWarning", "doneKeyNotNeeded",
+  ];
+  for (const key of keys) {
+    for (const [name, catalog] of [["en", en], ["zhCN", zhCN], ["zhTW", zhTW]]) {
+      assert.equal(typeof catalog[key], "string", `${name} ${key}`);
+      assert.doesNotMatch(catalog[key], /DeepSeek|deepseek/i, `${name} ${key}`);
+    }
+  }
+});
+
+test("the key step header follows the saved preset, never the unsaved edits", () => {
+  // A saved custom relay keeps "next" while its base URL/model is being edited;
+  // only expanding the optional key area adds "save key" beside "next".
+  const custom = provider({ preset: "custom", base_url: "https://relay.example/v1" });
+  assert.deepEqual(keyStepHeaderButtons(custom), { primary: "next", showNext: false, showLater: false });
+  assert.deepEqual(keyStepHeaderButtons(custom, false), { primary: "next", showNext: false, showLater: false });
+  assert.deepEqual(keyStepHeaderButtons(provider({ preset: "custom", base_url: "https://relay2.example/v1" })), {
+    primary: "next", showNext: false, showLater: false,
+  });
+  assert.deepEqual(keyStepHeaderButtons(custom, true), { primary: "save", showNext: true, showLater: false });
+  assert.deepEqual(keyStepHeaderButtons(provider({ preset: "custom", base_url: "https://relay2.example/v1" }), true), {
+    primary: "save", showNext: true, showLater: false,
+  });
+
+  // Ollama is strictly keyless in every state: only "next", never "later".
+  const ollama = provider({ preset: "ollama", base_url: "http://127.0.0.1:11434/v1" });
+  assert.deepEqual(keyStepHeaderButtons(ollama), { primary: "next", showNext: false, showLater: false });
+  assert.deepEqual(keyStepHeaderButtons(ollama, true), { primary: "next", showNext: false, showLater: false });
+
+  // Providers that require a key always show "check and save" plus "later",
+  // and never an extra "next".
+  for (const preset of PRESET_ORDER.filter(name => !PRESETS[name].keyOptional)) {
+    const saved = provider({ preset });
+    assert.deepEqual(keyStepHeaderButtons(saved), { primary: "check", showNext: false, showLater: true }, preset);
+    assert.deepEqual(keyStepHeaderButtons(saved, true), { primary: "check", showNext: false, showLater: true }, preset);
+  }
+
+  // The component feeds the decision only the saved provider and expansion
+  // state; dirty only disables the save/check button and hides the QR code.
+  const setup = readFileSync(new URL("../../src/views/SetupPage.tsx", import.meta.url), "utf8");
+  assert.match(setup, /const keyOptional = PRESETS\[settings\.provider\.preset\]\.keyOptional;/);
+  assert.doesNotMatch(setup, /!dirty && PRESETS\[settings\.provider\.preset\]\.keyOptional/);
+  assert.match(setup, /const headerButtons = keyStepHeaderButtons\(settings\.provider, keyExpanded\);/);
+  assert.match(setup, /const saveKeyDisabled = dirty \|\| !key\.trim\(\) \|\| working;/);
+  assert.match(setup, /disabled=\{saveKeyDisabled\}/);
+  assert.match(setup, /\{headerButtons\.showLater && <Button onClick=\{onNext\}>\{t\("keyLater"\)\}<\/Button>\}/);
+  assert.doesNotMatch(setup, /\n\s*<Button onClick=\{onNext\}>\{t\("keyLater"\)\}<\/Button>\n\s*<\/Header>/);
 });

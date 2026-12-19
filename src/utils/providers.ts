@@ -17,6 +17,8 @@ export interface PresetInfo {
   protocols: ProviderProtocol[];
   /** Whether an empty key makes sense (Ollama, or a custom relay). */
   keyOptional: boolean;
+  /** Whether the player may add a key even though the preset can run without one. */
+  keyConfigurable: boolean;
   defaultModel: string;
   defaultModels: ProviderModel[];
 }
@@ -33,6 +35,7 @@ export const PRESETS: Record<ProviderPreset, PresetInfo> = {
   deepseek: {
     labelKey: "presetDeepseek", baseUrl: "https://api.deepseek.com", fixedBaseUrl: true,
     protocol: "openai-completions", protocols: ["openai-completions"], keyOptional: false,
+    keyConfigurable: true,
     defaultModel: "deepseek-flash",
     defaultModels: [
       { id: "deepseek-flash", name: "DeepSeek-V4.1-Flash" },
@@ -42,31 +45,37 @@ export const PRESETS: Record<ProviderPreset, PresetInfo> = {
   openai: {
     labelKey: "presetOpenai", baseUrl: "https://api.openai.com/v1", fixedBaseUrl: false,
     protocol: "openai-completions", protocols: ["openai-completions", "openai-responses"], keyOptional: false,
+    keyConfigurable: true,
     defaultModel: "", defaultModels: [],
   },
   openrouter: {
     labelKey: "presetOpenrouter", baseUrl: "https://openrouter.ai/api/v1", fixedBaseUrl: false,
     protocol: "openai-completions", protocols: ["openai-completions"], keyOptional: false,
+    keyConfigurable: true,
     defaultModel: "", defaultModels: [],
   },
   gemini: {
     labelKey: "presetGemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta", fixedBaseUrl: false,
     protocol: "google-generative-ai", protocols: ["google-generative-ai"], keyOptional: false,
+    keyConfigurable: true,
     defaultModel: "", defaultModels: [],
   },
   siliconflow: {
     labelKey: "presetSiliconflow", baseUrl: "https://api.siliconflow.cn/v1", fixedBaseUrl: false,
     protocol: "openai-completions", protocols: ["openai-completions"], keyOptional: false,
+    keyConfigurable: true,
     defaultModel: "", defaultModels: [],
   },
   ollama: {
     labelKey: "presetOllama", baseUrl: "http://127.0.0.1:11434/v1", fixedBaseUrl: false,
     protocol: "openai-completions", protocols: ["openai-completions"], keyOptional: true,
+    keyConfigurable: false,
     defaultModel: "", defaultModels: [],
   },
   custom: {
     labelKey: "presetCustom", baseUrl: "", fixedBaseUrl: false,
     protocol: "openai-completions", protocols: PROTOCOL_ORDER, keyOptional: true,
+    keyConfigurable: true,
     defaultModel: "", defaultModels: [],
   },
 };
@@ -99,4 +108,59 @@ export function providerDefaults(preset: ProviderPreset, visionEnabled: boolean)
 /** The ids of a fetched list, in order and without repeats (matches the backend). */
 export function modelIds(models: ProviderModel[]): string[] {
   return [...new Set(models.map(model => model.id))];
+}
+
+/**
+ * Whether the saved provider is usable without another key: either a key is
+ * stored, or the preset is a local/custom endpoint whose key is optional.
+ * This must only ever be called with the saved provider, never a draft.
+ */
+export function providerKeyReady(provider: ProviderSettings, hasApiKey: boolean): boolean {
+  return hasApiKey || PRESETS[provider.preset].keyOptional;
+}
+
+/**
+ * Whether the wizard should show the key handoff for the saved provider. A
+ * strictly keyless provider (Ollama) never offers one; a custom relay only
+ * shows it after the player expands the optional key area. An unsaved draft
+ * still belongs to the previous provider, so it must not receive a key for
+ * the new one.
+ */
+export function providerKeyEntryVisible(provider: ProviderSettings, dirty: boolean, expanded = false): boolean {
+  const info = PRESETS[provider.preset];
+  return !dirty && (!info.keyOptional || (info.keyConfigurable && expanded));
+}
+
+/**
+ * Whether the wizard should show the manual key field for the provider being
+ * edited. A keyed provider needs it before saving so "Fetch models" can work;
+ * a custom relay shows it only after the player expands the optional key
+ * area; Ollama never shows it.
+ */
+export function providerKeyInputVisible(provider: ProviderSettings, expanded = false): boolean {
+  const info = PRESETS[provider.preset];
+  return !info.keyOptional || (info.keyConfigurable && expanded);
+}
+
+/** The buttons the wizard's key step shows in its header. */
+export interface KeyStepHeaderButtons {
+  /** Primary button: go on, save an optional key, or check and save a required key. */
+  primary: "next" | "save" | "check";
+  /** Whether "next" is offered next to the primary save button. */
+  showNext: boolean;
+  /** Whether "later" is offered; only providers that need a key allow skipping it. */
+  showLater: boolean;
+}
+
+/**
+ * Decide the key step header from the saved provider and whether the optional
+ * custom key area is expanded. Unsaved edits never change the header: a dirty
+ * custom relay is still keyless, and a dirty keyed provider still needs its
+ * key. The save button's disabled state is handled separately by the caller.
+ */
+export function keyStepHeaderButtons(provider: ProviderSettings, expanded = false): KeyStepHeaderButtons {
+  const info = PRESETS[provider.preset];
+  if (!info.keyOptional) return { primary: "check", showNext: false, showLater: true };
+  if (info.keyConfigurable && expanded) return { primary: "save", showNext: true, showLater: false };
+  return { primary: "next", showNext: false, showLater: false };
 }
