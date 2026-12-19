@@ -7,7 +7,7 @@
 > - 产物：`C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.3.zip`
 > - SHA-256：`e2bfe10ef849e6376518fff84833c3e2fe99fec94c92c392122c95abf119808e`
 > - 大小 / 文件数：223355 字节 / 43 个文件（ZIP 条目 62）
-> - 构建输入：发布提交 `PENDING_RELEASE_COMMIT`（`feat: 区分 Key 校验与默认显示二维码并发布 1.1.3`，已推送 `origin/feat/multi-provider`）；改动基于 `73668ba42b69be496240f2231bee036e9edf2a38`（`docs: 记录 1.1.2 掌机安装与网络排查`）的工作区构建；`docs/security-checklist.md` 由规范组并行复核，未纳入本次提交
+> - 构建输入：发布提交 `48348c042d701b374d43c51cf619e5a01d91e530`（`feat: 区分 Key 校验与默认显示二维码并发布 1.1.3`，已推送 `origin/feat/multi-provider`）；改动基于 `73668ba42b69be496240f2231bee036e9edf2a38`（`docs: 记录 1.1.2 掌机安装与网络排查`）的工作区构建；`docs/security-checklist.md` 由规范组并行复核，未纳入本次提交
 > - 发布日期：2026-12-19
 > - 校验：`python scripts\verify_release.py --zip out\DeckyDSH.1.1.3.zip --version 1.1.3` exit 0；`python -m zipfile -t out\DeckyDSH.1.1.3.zip` exit 0（`Done testing`）；`Get-FileHash` 输出同哈希
 >
