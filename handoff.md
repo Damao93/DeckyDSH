@@ -1,7 +1,7 @@
 # handoff.md — DeckyDSH 多服务商改造
 
 ## 现状
-- 已完成：fork（Damao93/DeckyDSH）、克隆到 `C:\Users\Administrator\projects\DeckyDSH`、子模块 `dsh/` 初始化（`ddac967`，dsh 0.2.2-rc.2）、分支 `feat/multi-provider`（当前 HEAD `3137d4e` 发布提交；基线 `992536d Release v1.0.3`）；`pnpm install` 完成；基线全绿：`pnpm run typecheck` / `pnpm test`（Python 114 tests OK, skipped=2；前端通过）/ `pnpm run build`（`dist/index.js` 251829B）。
+- 已完成：fork（Damao93/DeckyDSH）、克隆到 `C:\Users\Administrator\projects\DeckyDSH`、子模块 `dsh/` 初始化（`ddac967`，dsh 0.2.2-rc.2）、分支 `feat/multi-provider`（当前 HEAD `0507d96` 记录 SSH 已通与安装准备；发布提交 `3137d4e`；基线 `992536d Release v1.0.3`）；`pnpm install` 完成；基线全绿：`pnpm run typecheck` / `pnpm test`（Python 114 tests OK, skipped=2；前端通过）/ `pnpm run build`（`dist/index.js` 251829B）。
 - 已完成：读需求原文、dsh 规范、`runtime/manifest.json`；产出 `docs/change-plan.md`（接口契约）、`AGENTS.md`、本文件。
 - 已完成（T4 发布 · 最终）：正式包 `C:\Users\Administrator\projects\DeckyDSH\out\DeckyDSH.1.1.0.zip`（43 文件 / 214822 字节 / 62 条目，SHA-256 `70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b`）；`verify_release.py` exit 0、`python -m zipfile -t` 输出 `Done testing`、`Get-FileHash` 同哈希；三份发布文档（`docs/change-summary.md`、`docs/install-and-rollback.md`、`docs/release-checklist.md`）与本文件已回填；`package.json.version` 为 `1.1.0`；发布提交 `3137d4e9362fa2154cceda430d3f1e2f2d324437`（`feat: 多服务商改造 1.1.0`）已推送 `origin/feat/multi-provider`，工作区干净。
 - 已完成（T3 前端设置页 UI）：`src/views/ProviderSettings.tsx`（预设/协议/Base URL/密码 Key/脱敏显示/获取模型/模型下拉+手填/测试连接/vision 开关/显式保存/窄屏 grid/Focusable）、`src/utils/providerForm.ts`（纯逻辑：dirty、模型下拉兜底、状态文案、已存 Key 端点校验）、`src/utils/providers.ts`（预设表）、`tests/frontend/providers.test.mjs`（14 个新增用例）；三语文案同步。`pnpm run typecheck` exit 0、`pnpm run test:frontend` 24 pass、`pnpm run build` exit 0。
@@ -13,7 +13,7 @@
 - 已完成：T4 阶段 2（`Decky测试发布组`）正式发布包、发布文档与 `handoff.md` 回填；主理人已独立复跑验证并验收（typecheck/test/build exit 0、ZIP 校验 exit 0、敏感扫描仅测试夹具），已提交推送。规范组本轮复核已完成。
 - 全量验证（T4 最终）：`pnpm run typecheck` exit 0；`pnpm test` exit 0（前端 24 pass / 0 fail，后端 `Ran 265 tests in 15.293s` / `OK (skipped=3)`）；`pnpm run build` exit 0（`created dist in 5.2s`，`dist/index.js` 281929 字节）；`python -m unittest discover -s tests -v` exit 0（`Ran 265 tests in 13.348s` / `OK (skipped=3)`）；`git diff --check` exit 0（仅 `py_modules/api_key.py`、`py_modules/plugin_settings.py` 的 CRLF 警告）。
 - 已知跳过：`test_provider_spec.py` 的 POSIX 0600 权限断言（Windows 无权限位）、`test_uninstall_cleanup.py` 的 2 个 POSIX shell 测试（`needs a POSIX shell`）。
-- 进行中（Steam Deck 安装准备）：SSH 专用密钥登录已通（`ssh -i ~/.ssh/decky_deck deck@192.168.31.85`）。掌机 SteamOS 3.9.8（内核 `7.2.15-valve1-nofrl-1-neptune-72-g904927b2f2ed`）；`/` 5.0G 总量、剩 837M（82% 已用），`/home` 458G、剩 151G（68%）。Decky Loader v4.0.0 已装且 `plugin_loader.service` active running；现有 DeckyDSH 1.0.3（`~/homebrew/plugins/DeckyDSH`）；`~/homebrew/settings/DeckyDSH` 无 settings.json，`~/homebrew/data/DeckyDSH` 只有 `activity`，无旧配置待迁移。`out/DeckyDSH.1.1.0.zip` 已 scp 到 `/home/deck/Downloads/DeckyDSH.1.1.0.zip`，本地/掌机 SHA-256 均为 `70578612151331a80475e948a275e2ed12140d51c8edead077e3bbd71797910b`、214822 字节。待用户确认后用 Decky UI「Install Plugin from ZIP」覆盖安装；回滚包 `~/Downloads/DeckyDSH.v1.0.3.zip` 已在掌机。
+- 已完成（Steam Deck 安装）：用户于 2026-12-19 19:09 通过 Decky UI「Install Plugin from ZIP」从 `/home/deck/Downloads/DeckyDSH.1.1.0.zip` 覆盖安装 1.1.0（原 1.0.3）。SSH 复核：`~/homebrew/plugins/DeckyDSH/package.json` 的 `version` = `1.1.0`；插件文件总数 `find … -type f | wc -l` = 43（与 ZIP 一致）；`py_modules/providers.py`（16778B）、`py_modules/models.py`（8374B）已存在；`dist/index.js`（281929B，SHA-256 `48e8065cc93fc06cd64be7290426c6b04c520fd997001ab42ee7840986f5fa21`）、`main.py`（`8ec8193614035124caf067a4e4ce4aad8d9a2506219204dcd61a2b39fbd0becd`）、`py_modules/providers.py`（`be8327091cf6ed73f1a111938d65bbae2f730f50f2e6db68dd7dfccd45de1226`）哈希与 ZIP 条目一致；`~/homebrew/logs/DeckyDSH/DeckyDSH.log` 末两行为 `2026-12-19 19:09:09 INFO DeckyDSH unloaded` → `2026-12-19 19:09:10 INFO DeckyDSH 1.1.0 loaded`，同时间日志无报错；`plugin_loader.service` active running（PID 1179，Decky Loader v4.0.0；安装为热重载，未重启 systemd 服务）。掌机 SteamOS 3.9.8；`/` 5.0G、剩 837M（82% 已用），`/home` 458G、剩 151G（68%）。`~/homebrew/settings/DeckyDSH` 仍为空（未生成 settings.json），`~/homebrew/data/DeckyDSH` 只有 `activity`，即尚未在设置页配置服务商；无旧配置需迁移。回滚包 `~/Downloads/DeckyDSH.v1.0.3.zip` 仍在。SSH 的 `deck` 用户对 `~/homebrew/plugins`（root:root）无写权限且 `sudo` 需密码，安装只能由用户在掌机 UI/终端完成。
 - 卡住：无。
 
 ## 证据
@@ -43,7 +43,7 @@
 1. `DeckyDSH主理人`：已完成 T4 验收、独立复跑（`pnpm run typecheck` / `pnpm test` / `pnpm run build` exit 0，`verify_release.py` exit 0，敏感扫描仅测试夹具）并提交推送 `3137d4e`；发布提交后复核 ZIP SHA-256 未变（ZIP 不含 `docs/`、`scripts/`、`handoff.md`）。如后续源码或换行发生变化，按 `docs/release-checklist.md` §4 重新 build、打包并更新 SHA-256。
 2. `Decky测试发布组`：T4 已完成并验收通过；如后续源码或换行变化，按 `docs/release-checklist.md` §4 重新打包、校验并更新记录。
 3. 后端组待命：如集成/验收发现 `main.py`、provider 配置、模型缓存或 Key 脱敏问题，按文件域内修复并补测试。
-4. Steam Deck 安装：SSH 已通、1.1.0 ZIP 已传到 `~/Downloads` 并校验。待用户确认后，在掌机 Decky → 开发者设置 → Install Plugin from ZIP 选 `DeckyDSH.1.1.0.zip`；装完 SSH 复核 `package.json` 版本、`plugin_loader` 状态与日志。回滚用 `~/Downloads/DeckyDSH.v1.0.3.zip`。
+4. Steam Deck 配置与验证：1.1.0 已安装并复核（见「现状」）。下一步由用户在掌机 Decky → DeckyDSH → 设置 → 通用 → 服务商 选择预设/协议/Base URL、填 API Key（只写 `DSH_HOME/.env` 0600）、点「获取模型」、选模型、点「测试连接」并保存；首次向导 Key 步骤可点「稍后再填 / Later」（S2 已知边界）。保存后 SSH 复核 `~/homebrew/settings/DeckyDSH/settings.json` 是否生成（不打印 Key）、`DSH_HOME/.env` 是否 0600、日志无报错。回滚用 `~/Downloads/DeckyDSH.v1.0.3.zip`。
 
 ## 禁区
 - 已授权通过 SSH 连接 `deck@192.168.31.85` 做安装与排查；对掌机做破坏性操作（覆盖数据、重启/卸载插件、删除文件）前先向用户确认；密码由用户自行输入，不写进文档/对话。
